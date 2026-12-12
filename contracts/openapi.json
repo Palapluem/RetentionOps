@@ -744,11 +744,25 @@
             "minimum": 0.0,
             "title": "Test Brier"
           },
+          "review_capacity": {
+            "type": "integer",
+            "title": "Review Capacity"
+          },
+          "precision_at_10pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Precision At 10Pct"
+          },
           "recall_at_10pct": {
             "type": "number",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Recall At 10Pct"
+          },
+          "captured_churners": {
+            "type": "integer",
+            "title": "Captured Churners"
           }
         },
         "additionalProperties": false,
@@ -777,7 +791,10 @@
           "test_average_precision",
           "baseline_average_precision",
           "test_brier",
-          "recall_at_10pct"
+          "review_capacity",
+          "precision_at_10pct",
+          "recall_at_10pct",
+          "captured_churners"
         ],
         "title": "DataQualitySummary",
         "description": "Aggregate-only source, maturity, reconciliation, and holdout facts."
@@ -1250,11 +1267,21 @@
             "minimum": 0.0,
             "title": "Brier"
           },
+          "precision_at_10pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Precision At 10Pct"
+          },
           "recall_at_10pct": {
             "type": "number",
             "maximum": 1.0,
             "minimum": 0.0,
             "title": "Recall At 10Pct"
+          },
+          "captured_churners": {
+            "type": "integer",
+            "title": "Captured Churners"
           },
           "log_loss": {
             "type": "number",
@@ -1281,6 +1308,10 @@
             "type": "integer",
             "title": "Review Capacity"
           },
+          "test_churned": {
+            "type": "integer",
+            "title": "Test Churned"
+          },
           "limitations": {
             "items": {
               "type": "string"
@@ -1300,12 +1331,15 @@
           "baseline_average_precision",
           "roc_auc",
           "brier",
+          "precision_at_10pct",
           "recall_at_10pct",
+          "captured_churners",
           "log_loss",
           "observed_churn_rate",
           "mean_predicted_risk",
           "high_risk_customers",
           "review_capacity",
+          "test_churned",
           "limitations"
         ],
         "title": "Overview"

@@ -22,6 +22,7 @@ from .data import (
     ingest_snapshots,
     sha256_file,
 )
+from .integrity import evaluation_hash
 from .runs import tracked_run
 from .storage import publish
 from .training import train_selected
@@ -102,7 +103,14 @@ def fit_and_publish(
             for row in selection["candidates"]
         ],
     }
+    cutoff_counts = {}
+    for record in records:
+        counts = cutoff_counts.setdefault(str(record.as_of_date), {"rows": 0, "churned": 0})
+        counts["rows"] += 1
+        counts["churned"] += record.churn_30d
     identity = {
+        "cutoff_counts": cutoff_counts,
+        "evaluation_sha256": evaluation_hash(protocol),
         "dataset_sha256": source_manifest["dataset_sha256"],
         "source_manifest_sha256": canonical_hash(source_manifest),
         "implementation_sha256": implementation_hash(),

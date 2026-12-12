@@ -5,7 +5,10 @@
 Activate the venv; run `retentionops events` for the generated event demo or run the staged
 source workflow below; start Uvicorn bound to `127.0.0.1`. `/health` is process liveness.
 `/ready` is HTTP 200 only when the serving database contains an active manifest and
-reconciled score/feature keys and cohort counts. Overview reports `trained_at` and
+reconciled score keys, feature cutoffs, label maturity, cohort totals and holdout counts.
+System, analyst reads and the local AI use the same check in one SQLite read transaction.
+The writer runs it before activating a release so a failed check rolls back publication
+and preserves the prior pointer. Overview reports `trained_at` and
 `score_cutoff`; the fixed historical cutoff is visible separately from service readiness.
 Only one pipeline writer per root.
 
@@ -27,6 +30,13 @@ the simulated snapshot or renewal label. Infrastructure reports local SQLite, cl
 connected and authentication not configured; these fields do not verify GCP readiness.
 Expand Source & artifact evidence for the active source/event release IDs and dataset/model
 checksums when tracing the displayed publication.
+
+New releases record eligible and churned counts for each cutoff and bind the saved
+selection and evaluation to their model identity. Older releases with feature rows and
+source lineage remain readable. For those releases, the two training months are
+reconciled against their recorded combined total. Older score-only releases need to be
+rebuilt in a separate root to use the current workspace. Each read scans the selected
+release's materialized features; this fits the local demo scale.
 
 ### Ingest and replay an event source
 
@@ -160,7 +170,9 @@ inference runs at a time with a 10-second cooldown. The standard Compose stack d
 to the host model or store model files in Docker; use the native API/web setup to enable AI.
 Model output must match a JSON schema containing at most two approved
 observation IDs and one approved next-step ID; RetentionOps renders the final text from
-verified release values. Invalid output is dropped. The API does not store or log prompts or
+verified release values. Invalid output is dropped. The browser checks that the returned model, source and cutoff
+match the displayed release before rendering observations. If a publication changed,
+refresh the dashboard and request a new insight. The API does not store or log prompts or
 insight responses, and inference errors do not affect source, score, or dashboard reads.
 
 For native macOS, run Ollama in a separate terminal and install the model once:

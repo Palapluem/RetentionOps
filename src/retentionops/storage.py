@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .data import Snapshot
+from .publication import verified_publication
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS releases (
@@ -113,6 +114,8 @@ def publish(
                     "INSERT INTO feature_snapshots VALUES (?, ?, ?, ?)",
                     [(version, *row) for row in encoded_snapshots],
                 )
+        # Include read-side reconciliation in the same rollback boundary as activation.
+        verified_publication(conn, manifest, runs=[])
         conn.execute(
             "INSERT INTO active_release VALUES (1, ?) "
             "ON CONFLICT(slot) DO UPDATE SET model_version=excluded.model_version",
@@ -149,9 +152,21 @@ def read_connection(root: Path):
 
 def active_manifest(conn: sqlite3.Connection) -> dict:
     row = conn.execute(
-        "SELECT r.manifest FROM releases r JOIN active_release a "
+        "SELECT r.model_version, r.manifest FROM releases r JOIN active_release a "
         "ON a.model_version = r.model_version WHERE a.slot = 1"
     ).fetchone()
     if row is None:
         raise ValueError("No active release")
-    return json.loads(row[0])
+    return _checked_manifest(row[0], row[1])
+
+
+def pinned_manifest(conn: sqlite3.Connection, version: str) -> dict | None:
+    row = conn.execute("SELECT manifest FROM releases WHERE model_version=?", (version,)).fetchone()
+    return _checked_manifest(version, row[0]) if row else None
+
+
+def _checked_manifest(version: str, encoded: str) -> dict:
+    manifest = json.loads(encoded)
+    if manifest["model_version"] != version:
+        raise ValueError("Stored manifest belongs to a different release")
+    return manifest

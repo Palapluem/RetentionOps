@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  type Cohort,
   type Customer,
   type JobPage,
   number,
@@ -36,7 +35,7 @@ const views: { id: View; label: string; description: string }[] = [
   {
     id: "cohorts",
     label: "Cohort analytics",
-    description: "Compare observed renewal outcomes across mature subscription cohorts.",
+    description: "Compare churn across mature cohorts at each historical cutoff.",
   },
   {
     id: "status",
@@ -283,14 +282,15 @@ function Metrics({ data }: { data: WorkspaceData }) {
         <dt>Review capacity at 10%</dt>
         <dd>
           <span className="metric-value">{number(m.review_capacity)}</span>
-          <small>Ranking threshold for evaluation</small>
+          <small>Highest scores across all risk bands</small>
         </dd>
       </div>
     </dl>
   );
 }
 
-function CohortTrend({ items }: { items: Cohort[] }) {
+function CohortTrend({ data }: { data: WorkspaceData }) {
+  const { items } = data.cohorts;
   const [index, setIndex] = useState(items.length - 1);
   const selected = items[index] || items[items.length - 1];
   if (!selected) return <p>No mature cohort observations are available.</p>;
@@ -305,7 +305,11 @@ function CohortTrend({ items }: { items: Cohort[] }) {
         <p>
           {number(selected.churned)} churned / {number(selected.eligible)} eligible
           <br />
-          <span className="muted">Observed churn after the 30-day renewal window</span>
+          <span className="muted">
+            {data.status.event_release_id
+              ? "No renewal from expiry through day 30"
+              : "30-day churn simulated at each snapshot"}
+          </span>
         </p>
       </div>
       <section className="cohort-chart" aria-label="Observed churn by mature cohort">
@@ -403,6 +407,25 @@ function Evaluation({ data }: { data: WorkspaceData }) {
       </div>
       <dl className="evaluation-grid">
         <div>
+          <dt>Recall at top 10%</dt>
+          <dd>
+            <span className="metric-value">{percent(m.recall_at_10pct)}</span>
+            <small>
+              {number(m.captured_churners)} of {number(m.test_churned)} churners captured
+            </small>
+          </dd>
+        </div>
+        <div>
+          <dt>Precision at top 10%</dt>
+          <dd>
+            <span className="metric-value">{percent(m.precision_at_10pct)}</span>
+            <small>
+              {number(m.captured_churners)} of {number(m.review_capacity)} selected subscribers
+              churned
+            </small>
+          </dd>
+        </div>
+        <div>
           <dt>Average precision</dt>
           <dd>
             <span className="metric-value">{m.average_precision.toFixed(3)}</span>
@@ -410,49 +433,39 @@ function Evaluation({ data }: { data: WorkspaceData }) {
           </dd>
         </div>
         <div>
-          <dt>Recall at top 10%</dt>
-          <dd>
-            <span className="metric-value">{percent(m.recall_at_10pct)}</span>
-            <small>Share of observed churners captured</small>
-          </dd>
-        </div>
-        <div>
           <dt>Brier score</dt>
           <dd>
             <span className="metric-value">{m.brier.toFixed(3)}</span>
-            <small>Lower is better</small>
-          </dd>
-        </div>
-        <div>
-          <dt>ROC-AUC</dt>
-          <dd>
-            <span className="metric-value">{m.roc_auc.toFixed(3)}</span>
-            <small>Ranking discrimination</small>
+            <small>Mean squared probability error (lower is better)</small>
           </dd>
         </div>
       </dl>
       <p className="caption">
-        Evaluated on the historical September test cohort. Synthetic performance is not evidence of
-        real customer prediction quality.
+        Synthetic test cohort · {shortDate(m.score_cutoff)} · ROC-AUC {m.roc_auc.toFixed(3)}
+        <br />
+        The review set covers the highest-scoring 10% of subscribers, rounded up to a whole person.
       </p>
     </section>
   );
 }
 
 function CohortsView({ data }: { data: WorkspaceData }) {
+  const eventDerived = Boolean(data.status.event_release_id);
   return (
     <>
       <section className="panel">
         <div className="section-heading">
-          <h2>Observed renewal outcomes</h2>
+          <h2>{eventDerived ? "Simulated renewal outcomes" : "Simulated snapshot outcomes"}</h2>
           <span className="subtle-label">Label freeze {shortDate(data.cohorts.label_freeze)}</span>
         </div>
-        <CohortTrend items={data.cohorts.items} />
+        <CohortTrend data={data} />
       </section>
       <section className="panel">
         <div className="section-heading">
           <h2>Cohort breakdown</h2>
-          <span className="muted">Denominator: eligible subscription opportunities</span>
+          <span className="muted">
+            {eventDerived ? "Eligible subscription opportunities" : "Eligible subscriber snapshots"}
+          </span>
         </div>
         <ScrollArea label="Cohort breakdown">
           <table>
@@ -485,8 +498,9 @@ function CohortsView({ data }: { data: WorkspaceData }) {
           </table>
         </ScrollArea>
         <p className="caption">
-          Synthetic monthly opportunities can include reactivation. These are not survival-retention
-          cohorts of a fixed signup population.
+          {eventDerived
+            ? "A subscriber can appear at multiple expiry dates, including after reactivation."
+            : "Each monthly snapshot simulates a new outcome, even for a subscriber who previously churned."}
         </p>
       </section>
     </>
@@ -735,11 +749,19 @@ export default function Workspace({ view }: { view: View }) {
             Retry
           </button>
           <p className="caption">
-            {current.jobs?.publication_present === false
-              ? "No successful publication exists yet. Retry after a valid pipeline run completes."
-              : current.jobs?.publication_present
-                ? "The last successful publication remains active. Retry when the data service is available."
-                : "Publication state could not be confirmed. Retry when the data service is available."}
+            {!current.jobs ? (
+              "Publication state could not be confirmed. Retry when the data service is available."
+            ) : current.jobs.publication_present ? (
+              <>
+                Score readiness is unconfirmed for the existing publication. Check the{" "}
+                <Link className="text-link" href="/">
+                  System dashboard
+                </Link>{" "}
+                before retrying.
+              </>
+            ) : (
+              "No successful publication exists yet. Retry after a valid pipeline run completes."
+            )}
           </p>
         </section>
         {current.jobs && (
@@ -797,7 +819,7 @@ export default function Workspace({ view }: { view: View }) {
                   Explore cohorts
                 </Link>
               </div>
-              <CohortTrend items={data.cohorts.items} />
+              <CohortTrend data={data} />
             </section>
             <section className="review-note">
               <span className="badge neutral">Review guidance</span>

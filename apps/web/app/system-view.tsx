@@ -17,11 +17,12 @@ import { Frame, RunHistoryTable } from "./workspace";
 type LoadState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; data: SystemData };
+  | { kind: "ready"; data: SystemData; signal: AbortSignal };
 
 type InsightState =
   | { kind: "idle" }
   | { kind: "loading" }
+  | { kind: "stale" }
   | { kind: "error"; message: string }
   | { kind: "result"; data: LocalInsight };
 
@@ -68,7 +69,8 @@ function SystemContent({ refresh }: { refresh: () => void }) {
     const controller = new AbortController();
     readData<SystemData>("system-status", controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setState({ kind: "ready", data });
+        if (!controller.signal.aborted)
+          setState({ kind: "ready", data, signal: controller.signal });
       })
       .catch((error) => {
         if (!controller.signal.aborted)
@@ -102,18 +104,15 @@ function SystemContent({ refresh }: { refresh: () => void }) {
       </Frame>
     );
 
-  const data = state.data;
-  const active = data.active_release;
-  const quality = data.quality_summary;
+  const { data, signal } = state;
   const ready = data.publication_state === "ready";
+  const empty = data.publication_state === "empty";
+  const active = ready ? data.active_release : null;
+  const quality = ready ? data.quality_summary : null;
   const latest = data.runs[0];
   const attention =
     ready && (data.model_artifact_state !== "verified" || latest?.state === "failed");
-  const stageValue = ready
-    ? "Published"
-    : data.publication_state === "empty"
-      ? "Awaiting publication"
-      : "Could not verify";
+  const stageValue = empty ? "Awaiting publication" : "Could not verify";
   const stages = [
     {
       name: "Source",
@@ -140,10 +139,23 @@ function SystemContent({ refresh }: { refresh: () => void }) {
   ];
 
   const requestInsight = async () => {
+    if (!quality) return;
     setInsight({ kind: "loading" });
     try {
-      setInsight({ kind: "result", data: await createLocalInsight() });
+      const result = await createLocalInsight(signal);
+      if (signal.aborted) return;
+      if (
+        result.status === "ready" &&
+        (result.model_version !== quality.model_version ||
+          result.source_release_id !== quality.source_release_id ||
+          result.score_cutoff !== quality.score_cutoff)
+      ) {
+        setInsight({ kind: "stale" });
+        return;
+      }
+      setInsight({ kind: "result", data: result });
     } catch (error) {
+      if (signal.aborted) return;
       setInsight({
         kind: "error",
         message: error instanceof Error ? error.message : "Local insight is unavailable.",
@@ -152,31 +164,31 @@ function SystemContent({ refresh }: { refresh: () => void }) {
   };
 
   return (
-    <Frame view="system" refresh={refresh} cutoff={data.score_cutoff ?? undefined}>
+    <Frame view="system" refresh={refresh} cutoff={quality?.score_cutoff}>
       <section className="panel system-summary" aria-label="Local system state">
         <div>
-          <span
-            className={`badge ${ready && !attention ? "low" : data.publication_state === "empty" ? "neutral" : "watch"}`}
-          >
+          <span className={`badge ${ready && !attention ? "low" : empty ? "neutral" : "watch"}`}>
             {attention
               ? "Attention"
               : ready
                 ? "Serving"
-                : data.publication_state === "empty"
-                  ? "Awaiting first run"
+                : empty
+                  ? "Awaiting first publication"
                   : "Unavailable"}
           </span>
           <h2>
             {ready
               ? "The active release is serving"
-              : data.publication_state === "empty"
+              : empty
                 ? "Publish the first local release"
                 : "Check the active publication"}
           </h2>
           <p>{data.message}</p>
-          {latest?.state === "failed" && ready && (
+          {latest?.state === "failed" && (ready || empty) && (
             <p className="system-notice">
-              The latest attempt failed. The previous successful release remains active.
+              {ready
+                ? "The latest attempt failed. The previous successful release remains active."
+                : "The latest attempt failed. Check the pipeline history below before retrying."}
             </p>
           )}
         </div>
@@ -201,9 +213,11 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         <section className="panel">
           <div className="section-heading">
             <h2>Active release</h2>
-            <Link className="text-link" href="/status">
-              Inspect data & model
-            </Link>
+            {active && (
+              <Link className="text-link" href="/status">
+                Inspect data & model
+              </Link>
+            )}
           </div>
           {active ? (
             <dl className="lineage">
@@ -232,7 +246,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
             </dl>
           ) : (
             <p className="empty-state">
-              {data.publication_state === "empty"
+              {empty
                 ? "No successful release is published yet. Complete a synthetic pipeline run, then refresh this view."
                 : "Release details cannot be trusted until the publication is repaired. Pipeline attempts below may help identify the failure."}
             </p>
@@ -269,14 +283,22 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           <p>{data.source_truth.label_definition}</p>
           <dl className="lineage">
             <dt>Scored source</dt>
-            <dd>{active ? "Project-generated synthetic records" : "No active scored source"}</dd>
+            <dd>
+              {active
+                ? "Project-generated synthetic records"
+                : empty
+                  ? "No active scored source"
+                  : "Could not verify"}
+            </dd>
             <dt>External data</dt>
             <dd>No approved external source connected</dd>
             <dt>Source coverage</dt>
             <dd>
               {active?.source_complete_through
                 ? shortDate(active.source_complete_through)
-                : "No event watermark available"}
+                : active
+                  ? "Watermark not declared"
+                  : stageValue}
             </dd>
           </dl>
           <p className="caption">
@@ -289,10 +311,12 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         <div className="section-heading">
           <div>
             <h2 id="data-quality-heading">Data quality & model health</h2>
-            <p className="caption">Checks and metrics from the active synthetic release.</p>
+            {quality && (
+              <p className="caption">Checks and metrics from the active synthetic release.</p>
+            )}
           </div>
-          <span className={`badge ${quality ? "low" : "neutral"}`}>
-            {quality ? "Release reconciled" : "No active release"}
+          <span className={`badge ${quality ? "low" : empty ? "neutral" : "watch"}`}>
+            {quality ? "Release reconciled" : empty ? "No active release" : "Verification failed"}
           </span>
         </div>
         {quality ? (
@@ -338,14 +362,18 @@ function SystemContent({ refresh }: { refresh: () => void }) {
               <div>
                 <dt>Test Brier score</dt>
                 <dd>{quality.test_brier.toFixed(3)}</dd>
-                <dd className="quality-detail">
-                  Lower is better for probabilistic calibration error
-                </dd>
+                <dd className="quality-detail">Mean squared probability error · lower is better</dd>
               </div>
               <div>
-                <dt>Recall at 10% review capacity</dt>
-                <dd>{percent(quality.recall_at_10pct)}</dd>
-                <dd className="quality-detail">Historical synthetic holdout</dd>
+                <dt>Top 10% of test scores</dt>
+                <dd>{percent(quality.recall_at_10pct)} recall</dd>
+                <dd className="quality-detail">
+                  {number(quality.captured_churners)} of {number(quality.test_churned)} churners
+                </dd>
+                <dd>{percent(quality.precision_at_10pct)} precision</dd>
+                <dd className="quality-detail">
+                  {number(quality.captured_churners)} of {number(quality.review_capacity)} selected
+                </dd>
               </div>
             </dl>
             <ScrollableTable>
@@ -383,7 +411,9 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           </>
         ) : (
           <p className="empty-state">
-            Quality and model checks appear after the first valid local publication.
+            {empty
+              ? "Quality and model checks appear after the first valid local publication."
+              : "Metrics are hidden until the publication passes verification."}
           </p>
         )}
       </section>
@@ -402,14 +432,25 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         <button
           type="button"
           className="button primary"
-          onClick={requestInsight}
+          onClick={insight.kind === "stale" ? refresh : requestInsight}
           disabled={!quality || insight.kind === "loading"}
         >
-          {insight.kind === "loading" ? "Generating locally…" : "Generate insight"}
+          {insight.kind === "stale"
+            ? "Refresh dashboard"
+            : insight.kind === "loading"
+              ? "Generating locally…"
+              : "Generate insight"}
         </button>
+        {insight.kind === "stale" && (
+          <p className="system-warning insight-status" role="alert">
+            The insight belongs to a different release. Refresh the dashboard before trying again.
+          </p>
+        )}
         {insight.kind === "idle" && (
           <p className="caption insight-status">
-            This runs only when requested. Install the configured local model to enable it.
+            {quality
+              ? "This runs only when requested. Install the configured local model to enable it."
+              : "A verified publication is required to generate an insight."}
           </p>
         )}
         {insight.kind === "loading" && (
@@ -462,7 +503,11 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         <RunHistoryTable
           runs={data.runs}
           label="System pipeline attempts"
-          emptyMessage="No pipeline attempt is recorded. Run the synthetic pipeline to begin."
+          emptyMessage={
+            empty
+              ? "No pipeline attempt is recorded. Run the synthetic pipeline to begin."
+              : "No pipeline history is available."
+          }
         />
         <p className="caption">
           Source stages count event revisions; model stages count scored customers. Attempt state is

@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse
 from . import __version__, serving
 from .local_ai import LocalInsight, generate_insight
 from .serving import Contract, CustomerDetail, ModelStatus, Overview, RiskPage, Workspace
-from .storage import active_manifest, read_connection
+from .storage import read_connection
 from .system_status import SystemStatus, inspect_system
 
 
@@ -58,24 +58,24 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @application.get("/ready", response_model=Ready)
     def ready():
-        state = read(serving.workspace, limit=1)
+        state = read(serving.publication)
         return Ready(model_version=state.overview.model_version)
 
     @application.get("/api/v1/overview", response_model=Overview)
     def overview():
-        return read(lambda conn: serving.overview(conn, active_manifest(conn)))
+        return read(serving.publication).overview
 
     @application.get("/api/v1/risk", response_model=RiskPage)
     def risk(criteria: Annotated[dict, Depends(risk_filters)]):
-        return read(lambda conn: serving.risk(conn, active_manifest(conn), **criteria))
+        return read(lambda conn: serving.risk(conn, serving.publication(conn), **criteria))
 
     @application.get("/api/v1/cohorts", response_model=serving.CohortPage)
     def cohorts():
-        return read(lambda conn: serving.cohorts(conn, active_manifest(conn)))
+        return read(serving.publication).cohorts
 
     @application.get("/api/v1/model-status", response_model=ModelStatus)
     def model_status():
-        return read(lambda conn: serving.model_status(conn, active_manifest(conn)))
+        return read(serving.publication).status
 
     @application.get("/api/v1/workspace", response_model=Workspace)
     def workspace(criteria: Annotated[dict, Depends(risk_filters)]):

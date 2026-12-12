@@ -34,7 +34,11 @@ is frozen, test reports the selected model plus reference models not already rep
 that selection: constant-prior always, and Logistic Regression when LightGBM wins. Unselected
 LightGBM candidates are not evaluated on test. Metrics are average precision, ROC-AUC, log
 loss, Brier, precision/recall at top 10%, positive count/rate and five calibration bins.
-Top-k uses `ceil(0.1 × n)` and stable source-order ties. Empty calibration bins are omitted;
+Top-k uses `ceil(0.1 × n)` and stable source-order ties. The synthetic input paths order
+observations within each cutoff by customer ID, which is also the serving tie-breaker.
+The UI shows captured churners over all test churners for recall and over all top-k rows
+for precision. The review set spans all risk bands. Brier is mean squared probability
+error. Empty calibration bins are omitted;
 counts must reconcile to cohort size.
 Average precision is the non-interpolated precision–recall summary defined by
 [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html),

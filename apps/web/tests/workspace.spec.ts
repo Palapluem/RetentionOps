@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import type { WorkspaceData } from "../lib/data";
 
 test("overview uses published API values and supports keyboard customer review", async ({
   page,
@@ -25,6 +26,35 @@ test("overview uses published API values and supports keyboard customer review",
   await page.keyboard.press("Escape");
   await expect(dialog).not.toBeVisible();
   await expect(customer).toBeFocused();
+});
+
+test("holdout recall and precision explain the same top 10% at mobile width", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get("/api/retention/workspace");
+  const { overview, cohorts }: WorkspaceData = await response.json();
+  const churned = cohorts.items.find((row) => row.partition === "test")?.churned;
+  const captured = overview.captured_churners;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/overview");
+  await expect(page.locator(".chart-summary")).toContainText(
+    "No renewal from expiry through day 30",
+  );
+  const metrics = page.locator(".evaluation-grid > div");
+  const recall = metrics.filter({ hasText: "Recall at top 10%" });
+  const precision = metrics.filter({ hasText: "Precision at top 10%" });
+  await expect(precision).toBeVisible();
+  await expect(recall).toContainText(`${captured} of ${churned} churners captured`);
+  await expect(recall).toContainText(`${(overview.recall_at_10pct * 100).toFixed(1)}%`);
+  await expect(precision).toContainText(
+    `${captured} of ${overview.review_capacity} selected subscribers churned`,
+  );
+  await expect(precision).toContainText(`${(overview.precision_at_10pct * 100).toFixed(1)}%`);
+  await expect(metrics.filter({ hasText: "Brier score" })).toContainText(
+    "Mean squared probability error",
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
 test("risk filtering, pagination and empty recovery use actual rows", async ({ page, request }) => {
@@ -54,11 +84,15 @@ test("risk filtering, pagination and empty recovery use actual rows", async ({ p
 
 test("cohort denominators, model lineage and actual job history are visible", async ({ page }) => {
   await page.goto("/cohorts");
+  await expect(page.getByRole("heading", { name: "Simulated renewal outcomes" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Cohort breakdown" })).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(4);
   await expect(page.locator("tbody tr").first()).toContainText("150");
   await page.getByRole("button", { name: /30 Jun 2026:/ }).click();
   await expect(page.locator(".chart-summary")).toContainText("30 Jun 2026");
+  await expect(page.locator(".chart-summary")).toContainText(
+    "No renewal from expiry through day 30",
+  );
   await page.getByRole("link", { name: "Data & model", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Recent pipeline runs" })).toBeVisible();
   await expect(page.locator(".lineage").first()).toContainText("Event-derived");
@@ -67,6 +101,31 @@ test("cohort denominators, model lineage and actual job history are visible", as
   );
   await page.getByText("Source and artifact identifiers", { exact: true }).click();
   await expect(page.getByText("Dataset SHA-256", { exact: true })).toBeVisible();
+});
+
+test("snapshot cohorts explain simulated labels without claiming renewal events", async ({
+  page,
+  request,
+}) => {
+  const data: WorkspaceData = await (await request.get("/api/retention/workspace?limit=12")).json();
+  data.status = {
+    ...data.status,
+    event_release_id: null,
+    feature_origin: "Simulated snapshots",
+    source_complete_through: null,
+    quality: {},
+    runs: [],
+  };
+  await page.route("**/api/retention/workspace*", (route) => route.fulfill({ json: data }));
+  for (const view of ["/overview", "/cohorts"]) {
+    await page.goto(view);
+    await expect(page.locator(".chart-summary")).toContainText(
+      "30-day churn simulated at each snapshot",
+    );
+    await expect(page.getByRole("main")).not.toContainText(/renewal (window|outcomes)/i);
+  }
+  await expect(page.getByRole("heading", { name: "Simulated snapshot outcomes" })).toBeVisible();
+  await expect(page.getByText("Eligible subscriber snapshots", { exact: true })).toBeVisible();
 });
 
 test("upstream error and retry are explicit", async ({ page }) => {
@@ -78,9 +137,10 @@ test("upstream error and retry are explicit", async ({ page }) => {
     }),
   );
   await page.goto("/risk");
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "Results could not be loaded",
-  );
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("Results could not be loaded");
+  await expect(alert).toContainText("Score readiness is unconfirmed");
+  await expect(alert.getByRole("link", { name: "System dashboard" })).toHaveAttribute("href", "/");
   await page.unroute("**/api/retention/workspace*");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ranked subscribers" })).toBeVisible();
