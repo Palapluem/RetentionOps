@@ -1,0 +1,216 @@
+"""Check materialized release facts in the caller's SQLite transaction."""
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+from .data import CUTOFFS, FEATURES, LABEL_HORIZON_DAYS, Snapshot, canonical_hash
+
+Partition = Literal["train", "validation", "test"]
+PARTITIONS: dict[Partition, tuple[date, ...]] = {
+    "train": CUTOFFS[:2],
+    "validation": (CUTOFFS[2],),
+    "test": (CUTOFFS[3],),
+}
+
+
+@dataclass
+class CohortTotals:
+    cutoff: date
+    partition: Partition
+    eligible: int = 0
+    churned: int = 0
+    active_days: int = 0
+    auto_renew: int = 0
+    last_label: date = date.min
+
+
+def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
+    """Stream through the existing Snapshot contract, keeping only four sets of totals."""
+    freeze = date.fromisoformat(manifest["evaluation_freeze"])
+    source = manifest["source"]
+    cohorts = {
+        str(cutoff): CohortTotals(cutoff, name)
+        for name, dates in PARTITIONS.items()
+        for cutoff in dates
+    }
+    if (
+        source["cutoffs"] != list(cohorts)
+        or manifest["score_cutoff"] != str(CUTOFFS[-1])
+        or manifest["label_horizon_days"] != LABEL_HORIZON_DAYS
+        or set(manifest["cohorts"]) != set(PARTITIONS)
+    ):
+        raise ValueError("Publication does not follow the temporal split")
+
+    for customer, cutoff, raw in conn.execute(
+        "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots WHERE model_version=?",
+        (manifest["model_version"],),
+    ):
+        cohort = cohorts[cutoff]
+        row = Snapshot.model_validate_json(raw, strict=True)
+        if row.customer_id != customer or row.as_of_date != cohort.cutoff:
+            raise ValueError("Feature key disagrees with its stored observation")
+        cohort.eligible += 1
+        cohort.churned += row.churn_30d
+        cohort.active_days += row.active_days_30d
+        cohort.auto_renew += row.auto_renew
+        cohort.last_label = max(cohort.last_label, row.label_available_at)
+
+    limits = {"train": CUTOFFS[2], "validation": CUTOFFS[3], "test": freeze}
+    for name, dates in PARTITIONS.items():
+        cutoffs = list(map(str, dates))
+        rows = [cohorts[d] for d in cutoffs]
+        recorded = manifest["cohorts"][name]
+        last_label = max(r.last_label for r in rows)
+        if (
+            any(r.eligible == 0 for r in rows)
+            or recorded["cutoffs"] != cutoffs
+            or recorded["rows"] != sum(r.eligible for r in rows)
+            or recorded["max_label_available_at"] != str(last_label)
+            or last_label > limits[name]
+        ):
+            raise ValueError("Published cohort counts or maturity disagree with the manifest")
+
+    if sum(r.eligible for r in cohorts.values()) != source["rows"]:
+        raise ValueError("Feature/source reconciliation failed")
+    # Previous model identities recorded the two training months as one partition only.
+    counts = {d: {"rows": r.eligible, "churned": r.churned} for d, r in cohorts.items()}
+    identity = manifest["identity"]
+    if "cutoff_counts" in identity and counts != identity["cutoff_counts"]:
+        raise ValueError("Published cutoff counts do not match the model identity")
+    return list(cohorts.values())
+
+
+def captured_churners(conn, manifest, metrics, churned: int) -> int:
+    """Both local generators emit stable customer order within each cutoff, including ties."""
+    k = (metrics["rows"] + 9) // 10
+    captured = conn.execute(
+        """SELECT SUM(json_extract(snapshot,'$.churn_30d')) FROM (
+               SELECT f.snapshot FROM predictions p JOIN feature_snapshots f
+               USING(model_version, customer_id, as_of_date)
+               WHERE p.model_version=? AND p.as_of_date=?
+               ORDER BY p.churn_probability DESC, p.customer_id LIMIT ?
+           )""",
+        (manifest["model_version"], manifest["score_cutoff"], k),
+    ).fetchone()[0]
+    if (
+        metrics["selected_k"] != k
+        or not 0 < churned < metrics["rows"]
+        or metrics["positives"] != churned
+        or metrics["positive_rate"] != churned / metrics["rows"]
+        or metrics["precision_at_10pct"] != captured / k
+        or metrics["recall_at_10pct"] != captured / churned
+    ):
+        raise ValueError("Holdout outcomes or review counts disagree with the selected model")
+    return captured
+
+
+def _verify_source(manifest: dict) -> None:
+    source = manifest["source"]
+    identity = manifest["identity"]
+    if (
+        identity["source_manifest_sha256"] != canonical_hash(source)
+        or identity["dataset_sha256"] != source["dataset_sha256"]
+        or identity["evaluation_freeze"] != manifest["evaluation_freeze"]
+        or source["source_type"] != "SYNTHETIC"
+        or manifest["source_type"] != "SYNTHETIC"
+    ):
+        raise ValueError("Published source does not match the model identity")
+    if "events" not in source:
+        if "quality" in source or "feature_release_id" in source:
+            raise ValueError("Incomplete event lineage")
+        return
+
+    events = source["events"]
+    quality = source["quality"]
+    watermark = date.fromisoformat(events["complete_through"])
+    freeze = date.fromisoformat(manifest["evaluation_freeze"])
+    if (
+        watermark < freeze
+        or quality["freeze"] != str(freeze)
+        or quality["complete_through"] != str(watermark)
+        or events["source_type"] != "SYNTHETIC"
+        or not events["source_release_id"]
+        or events["rows"] != quality["input_event_revisions"]
+        or quality["eligible_rows"] != source["rows"]
+        or quality["excluded_no_known_subscription"] < 0
+        or quality["candidate_opportunities"] != quality["customers"] * len(CUTOFFS)
+        or quality["candidate_opportunities"]
+        != source["rows"] + quality["excluded_no_known_subscription"]
+    ):
+        raise ValueError("Published event coverage or opportunity counts do not reconcile")
+
+
+def evaluation_hash(record: dict) -> str:
+    return canonical_hash({"selection": record["selection"], "metrics": record["metrics"]})
+
+
+def _model_selection(manifest: dict) -> tuple[dict, dict]:
+    """Only the original fixed baseline stored its holdout under logistic_regression."""
+    identity = manifest["identity"]
+    config = identity["config"]
+    test = manifest["metrics"]["test"]
+    if manifest["features"] != list(FEATURES):
+        raise ValueError("Unexpected model inputs")
+    if (
+        "evaluation_sha256" in identity
+        and evaluation_hash(manifest) != identity["evaluation_sha256"]
+    ):
+        raise ValueError("Published evaluation does not match the model identity")
+    if config["protocol"] == "temporal-v1":
+        selection, metrics, prefix = {}, test["logistic_regression"], "synthetic-logreg"
+    elif config["protocol"] == "temporal-v2-validation-selection":
+        selection = manifest["selection"]
+        metrics = test["selected_model"]
+        prefix = {"logistic_regression": "synthetic-logreg", "lightgbm": "synthetic-lightgbm"}[
+            config["selected_model_family"]
+        ]
+        if any(
+            selection[key] != config[key]
+            for key in ("selected_candidate", "selected_model_family", "selected_parameters")
+        ):
+            raise ValueError("Selected model disagrees with the model identity")
+    else:
+        raise ValueError("Unsupported evaluation protocol")
+    if manifest["model_version"] != f"{prefix}-{canonical_hash(identity)}":
+        raise ValueError("Invalid model identity")
+    return selection, metrics
+
+
+@dataclass(frozen=True)
+class ReleaseFacts:
+    cohorts: list[CohortTotals]
+    selection: dict
+    metrics: dict
+    mean_predicted_risk: float
+    high_risk_customers: int
+    captured_churners: int
+
+
+def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
+    """Verify the persisted rows before activating a release and on every serving read."""
+    _verify_source(manifest)
+    selection, metrics = _model_selection(manifest)
+    cohorts = cohort_rows(conn, manifest)
+    test = cohorts[-1]
+    total, joined, earliest, latest, mean_risk, high_risk = conn.execute(
+        """SELECT COUNT(*), COUNT(f.customer_id), MIN(p.as_of_date), MAX(p.as_of_date),
+                  AVG(p.churn_probability), SUM(p.churn_probability >= 0.4)
+           FROM predictions p LEFT JOIN feature_snapshots f
+           USING(model_version, customer_id, as_of_date) WHERE p.model_version=?""",
+        (manifest["model_version"],),
+    ).fetchone()
+    if (
+        not total == joined == test.eligible == metrics["rows"]
+        or not earliest == latest == manifest["score_cutoff"]
+    ):
+        raise ValueError("Score keys or cutoff do not reconcile with the test cohort")
+    return ReleaseFacts(
+        cohorts=cohorts,
+        selection=selection,
+        metrics=metrics,
+        mean_predicted_risk=mean_risk,
+        high_risk_customers=high_risk,
+        captured_churners=captured_churners(conn, manifest, metrics, test.churned),
+    )

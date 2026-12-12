@@ -1,5 +1,28 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Route, test } from "@playwright/test";
+import type { LocalInsight, SystemData } from "../lib/data";
+
+function readyInsight(system: SystemData): LocalInsight {
+  const quality = system.quality_summary;
+  if (!quality) throw new Error("A verified release is required");
+  return {
+    status: "ready",
+    generated_at: system.observed_at,
+    model: "qwen3:4b-instruct",
+    source_release_id: quality.source_release_id,
+    model_version: quality.model_version,
+    score_cutoff: quality.score_cutoff,
+    advisory_only: true,
+    observations: [
+      {
+        id: "test_cohort_mature",
+        text: `The evaluated test cohort has ${quality.test_cohort_rows} mature rows.`,
+      },
+    ],
+    next_step: "Review eligible and churned denominators across the cohorts.",
+    reason: null,
+  };
+}
 
 test("home shows the actual local system release and source boundary", async ({
   page,
@@ -29,6 +52,19 @@ test("home shows the actual local system release and source boundary", async ({
   ).toBeVisible();
   await expect(page.getByText("Simulated labels", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Data quality & model health" })).toBeVisible();
+  const quality = actual.quality_summary;
+  const metrics = page.getByRole("region", { name: "Data quality & model health" });
+  await expect(metrics).toContainText(
+    `${quality.captured_churners} of ${quality.test_churned} churners`,
+  );
+  await expect(metrics).toContainText(
+    `${quality.captured_churners} of ${quality.review_capacity} selected`,
+  );
+  await expect(metrics).toContainText(`${(100 * quality.recall_at_10pct).toFixed(1)}% recall`);
+  await expect(metrics).toContainText(
+    `${(100 * quality.precision_at_10pct).toFixed(1)}% precision`,
+  );
+  await expect(metrics).toContainText("Mean squared probability error");
   await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate insight" })).toBeEnabled();
   await expect(page.getByRole("definition").filter({ hasText: /^Not connected/ })).toBeVisible();
@@ -48,35 +84,53 @@ test("local AI insight is opt-in and displays only bounded advisory evidence", a
   request,
 }) => {
   const system = await (await request.get("/api/retention/system-status")).json();
-  const quality = system.quality_summary;
   await page.route("**/api/retention/insights", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postData()).toBeNull();
-    await route.fulfill({
-      json: {
-        status: "ready",
-        generated_at: system.observed_at,
-        model: "qwen3:4b-instruct",
-        source_release_id: quality.source_release_id,
-        model_version: quality.model_version,
-        score_cutoff: quality.score_cutoff,
-        advisory_only: true,
-        observations: [
-          {
-            id: "test_cohort_mature",
-            text: `The evaluated test cohort has ${quality.test_cohort_rows} mature rows.`,
-          },
-        ],
-        next_step: "Review eligible and churned denominators across the cohorts.",
-        reason: null,
-      },
-    });
+    await route.fulfill({ json: readyInsight(system) });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Generate insight" }).click();
   await expect(page.getByRole("status")).toContainText("mature rows");
   await expect(page.getByRole("status")).toContainText("Advisory only");
   await expect(page.getByRole("status")).not.toContainText("SYN-");
+});
+
+for (const [field, value] of [
+  ["model_version", `synthetic-logreg-${"a".repeat(64)}`],
+  ["source_release_id", `synthetic-${"b".repeat(64)}`],
+  ["score_cutoff", "2026-08-31"],
+]) {
+  test(`System hides a local insight with a different ${field}`, async ({ page, request }) => {
+    const system = await (await request.get("/api/retention/system-status")).json();
+    const result = readyInsight(system);
+    await page.route("**/api/retention/insights", (route) =>
+      route.fulfill({ json: { ...result, [field]: value } }),
+    );
+    await page.goto("/");
+    await page.getByRole("button", { name: "Generate insight" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("Refresh");
+    await expect(page.getByText(/mature rows|Suggested next check/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Refresh dashboard" }).click();
+    await expect(page.getByRole("button", { name: "Generate insight" })).toBeEnabled();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("refreshing System discards an in-flight insight", async ({ page, request }) => {
+  const system = await (await request.get("/api/retention/system-status")).json();
+  const pending = Promise.withResolvers<Route>();
+  await page.route("**/api/retention/insights", (route) => pending.resolve(route));
+  await page.goto("/");
+  const generate = page.getByRole("button", { name: "Generate insight" });
+  await generate.click();
+  const delayed = await pending.promise;
+  await expect(page.getByRole("status")).toContainText("Asking the local model");
+  await page.getByRole("button", { name: "Refresh view" }).click();
+  await expect(generate).toBeEnabled();
+  await delayed.fulfill({ json: readyInsight(system) });
+  await expect(page.getByText(/mature rows|Suggested next check/)).toHaveCount(0);
+  await expect(generate).toBeEnabled();
 });
 
 test("local AI being unavailable leaves the System dashboard usable", async ({ page }) => {
@@ -138,34 +192,36 @@ test("insight proxy rejects a rebinding-style non-local Host", async ({ request 
   await expect(response.json()).resolves.toEqual({ detail: "Local dashboard host required" });
 });
 
+function failedAttempt(observedAt: string): SystemData["runs"][number] {
+  return {
+    run_id: "failed-intake",
+    mode: "source-intake",
+    state: "failed",
+    started_at: observedAt,
+    finished_at: observedAt,
+    model_version: null,
+    output_rows: null,
+    elapsed_seconds: 0,
+    error_type: "ValueError",
+  };
+}
+
 test("system displays a first failed attempt before any publication", async ({ page, request }) => {
   const actual = await (await request.get("/api/retention/system-status")).json();
   await page.route("**/api/retention/system-status", (route) =>
     route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
+      json: {
         ...actual,
         publication_state: "empty",
         active_release: null,
+        quality_summary: null,
         scored_customers: null,
         score_cutoff: null,
         model_artifact_state: "not_published",
+        source_truth: { ...actual.source_truth, label_definition: "No scored source yet." },
         message: "Run the synthetic event pipeline to publish the first release.",
-        runs: [
-          {
-            run_id: "first-failure",
-            mode: "event-source",
-            state: "failed",
-            started_at: actual.observed_at,
-            finished_at: actual.observed_at,
-            model_version: null,
-            output_rows: null,
-            elapsed_seconds: 1,
-            error_type: "ValueError",
-          },
-        ],
-      }),
+        runs: [failedAttempt(actual.observed_at)],
+      },
     }),
   );
   await page.goto("/");
@@ -176,6 +232,61 @@ test("system displays a first failed attempt before any publication", async ({ p
   await expect(history).toContainText("failed");
   await expect(history).toContainText("ValueError");
   await expect(page.getByText("No active scored source", { exact: true })).toBeVisible();
+  await expect(page.getByText("Awaiting first publication", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Generate insight" })).toBeDisabled();
+});
+
+test("an unverifiable publication hides metrics but keeps attempt history", async ({
+  page,
+  request,
+}) => {
+  const actual = await (await request.get("/api/retention/system-status")).json();
+  await page.route("**/api/retention/system-status", (route) =>
+    route.fulfill({
+      json: {
+        ...actual,
+        publication_state: "unavailable",
+        active_release: null,
+        quality_summary: null,
+        scored_customers: null,
+        score_cutoff: null,
+        model_artifact_state: "unavailable",
+        source_truth: { ...actual.source_truth, label_definition: "Source verification failed." },
+        message: "The publication could not be verified. Inspect the local pipeline and retry.",
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Check the active publication" })).toBeVisible();
+  const metrics = page.getByRole("region", { name: "Data quality & model health" });
+  await expect(metrics).toContainText("Verification failed");
+  await expect(page.getByText(/No active|first (run|publication)|Release reconciled/)).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Generate insight" })).toBeDisabled();
+  await expect(page.getByRole("region", { name: "System pipeline attempts" })).toContainText(
+    "succeeded",
+  );
+});
+
+test("a failed latest attempt preserves the verified publication", async ({ page, request }) => {
+  const actual = await (await request.get("/api/retention/system-status")).json();
+  const runs = [failedAttempt(actual.observed_at), ...actual.runs.slice(0, 9)];
+  await page.route("**/api/retention/system-status", (route) =>
+    route.fulfill({
+      json: { ...actual, runs, active_release: { ...actual.active_release, runs } },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByText(/latest attempt failed.*remains active/)).toBeVisible();
+  await expect(page.getByText(actual.active_release.model_version, { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate insight" })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "System pipeline attempts" })).toContainText(
+    "ValueError",
+  );
 });
 
 test("a mocked running attempt is presented as a recorded state on both views", async ({

@@ -40,7 +40,9 @@ Customer details pin the displayed model version.
 The root `/` and `/system` open System; `/overview` opens Retention Overview, with `/risk`,
 `/cohorts` and `/status` retaining their named views. System displays `ready`, `empty` or
 `unavailable` publication state, plus a separate model checksum result. Attempts remain
-visible before the first successful release when history is readable. Source truth labels
+visible before the first successful release and during a verification failure when
+history is readable. A failed attempt with a verified active release keeps the existing
+metrics and shows the failure separately. Source truth labels
 both snapshot and event outcomes as simulated; cloud is not connected and authentication
 is not configured. No utilization, latency, uptime or cloud resource values are invented.
 Data & model shows the selected model family, candidate/configuration and validation AP.
@@ -61,8 +63,10 @@ Verify responsive layout, contrast/keyboard flow and real API integration before
 The System view also shows active-release data-quality and selected-model health: source and
 feature counts, source-watermark state, eligible/excluded opportunities, mature cohort
 denominators and holdout metrics. Snapshot sources explicitly show that no event completeness
-watermark was declared. The optional local AI action accepts no browser prompt or record data;
-the API builds a minimal aggregate-only request for a private Ollama runtime. Ollama can only
+watermark was declared. Both System and Overview show the captured churners and
+denominators behind top-10% recall and precision. The optional local AI action builds a
+minimal aggregate-only request for a private Ollama runtime. Ollama can only
 select approved observation/next-step IDs, and the API renders their values from the active
-release. The result is advisory, user-triggered and dispensable; it does not block dashboard
-use or make causal, ROI or live-performance claims.
+release. If the response belongs to a different model, source or cutoff from the one
+on screen, the page hides the observations and offers to refresh. Analysts can continue
+using the dashboard during inference or when the runtime is unavailable.

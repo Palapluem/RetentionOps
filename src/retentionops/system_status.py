@@ -9,7 +9,7 @@ from typing import Literal
 from . import serving
 from .data import sha256_file
 from .serving import Contract, ModelStatus, RunInfo
-from .storage import active_manifest, read_connection
+from .storage import read_connection
 
 
 class SourceTruth(Contract):
@@ -67,16 +67,17 @@ def inspect_system(root: Path) -> SystemStatus:
                 history = serving.jobs(conn)
                 runs = history.items
                 if history.publication_present:
-                    state = "unavailable"
-                    manifest = active_manifest(conn)
-                    overview = serving.overview(conn, manifest)
-                    active = serving.model_status(conn, manifest)
-                    quality_summary = serving.data_quality(conn, manifest)
+                    release = serving.publication(conn, runs=runs)
+                    overview = release.overview
+                    active = release.status
+                    quality_summary = release.quality
                     state = "ready"
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             state = "unavailable"
 
-    if active is None:
+    if state == "unavailable":
+        label = "The source and label definition could not be verified."
+    elif active is None:
         label = (
             "No model publication identifies a scored source yet. "
             "The accepted source contract uses generated synthetic data."
