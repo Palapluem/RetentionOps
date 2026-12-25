@@ -9,9 +9,21 @@ export type SystemData = components["schemas"]["SystemStatus"];
 export type DataQualitySummary = components["schemas"]["DataQualitySummary"];
 export type LocalInsight = components["schemas"]["LocalInsight"];
 
+export class ReviewConflict extends Error {}
+
 export async function readData<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/retention/${path}`, { signal, cache: "no-store" });
   const body = await response.json();
+  if (response.status === 409) throw new ReviewConflict(body.detail);
+  if (
+    response.status === 422 &&
+    path.startsWith("workspace?") &&
+    (path.includes("top_pct=") || path.includes("model_version="))
+  ) {
+    throw new ReviewConflict(
+      "This link needs a valid review size and release. Select them on the dashboard.",
+    );
+  }
   if (!response.ok)
     throw new Error(typeof body.detail === "string" ? body.detail : "Check the filters and retry.");
   return body as T;

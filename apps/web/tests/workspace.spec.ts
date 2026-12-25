@@ -90,6 +90,11 @@ test("cohort denominators, model lineage and actual job history are visible", as
   await expect(page.locator("tbody tr").first()).toContainText("150");
   await page.getByRole("button", { name: /30 Jun 2026:/ }).click();
   await expect(page.locator(".chart-summary")).toContainText("30 Jun 2026");
+  await expect(page.locator(".cohort-change")).toContainText("No earlier cutoff");
+  await expect(page.locator("tbody tr[aria-current]")).toContainText("30 Jun 2026");
+  await page.getByRole("button", { name: /31 Jul 2026:/ }).click();
+  await expect(page.locator("tbody tr[aria-current]")).toContainText("31 Jul 2026");
+  await expect(page.locator(".cohort-change")).toContainText("vs. 30 Jun 2026");
   await expect(page.locator(".chart-summary")).toContainText(
     "No renewal from expiry through day 30",
   );
@@ -241,11 +246,20 @@ test("mobile navigation, filters and tables fit the viewport", async ({ page }) 
     viewport: innerWidth,
   }));
   expect(widths.document).toBe(widths.viewport);
-  await page.getByRole("link", { name: "Cohort analytics", exact: true }).click();
+  await page.getByRole("link", { name: "Cohorts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Cohort breakdown" })).toBeVisible();
   const region = page.getByRole("region", { name: "Cohort breakdown", exact: true });
+  const cutoff = region.getByRole("rowheader").first();
+  const left = await cutoff.evaluate((cell) => cell.getBoundingClientRect().left);
   await region.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await region.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect(region.getByRole("columnheader", { name: "Auto-renew share" })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await cutoff.evaluate((cell) => cell.getBoundingClientRect().left)).toBeCloseTo(left, 0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

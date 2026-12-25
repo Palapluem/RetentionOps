@@ -73,7 +73,7 @@ jobs:
       - name: Verify failed and successful restores through the web proxy
         run: |
           python3 - <<'PY'
-          import json, subprocess, urllib.request
+          import json, subprocess, urllib.error, urllib.request
           def read(path):
               with urllib.request.urlopen('http://127.0.0.1:3000/api/retention/' + path, timeout=10) as response:
                   return json.load(response)
@@ -81,14 +81,27 @@ jobs:
               return subprocess.run(['docker', 'compose', 'run', '--rm', '-T', 'pipeline',
                                      'retentionops', *args, '--root', '/workspace'], stdout=subprocess.PIPE)
           first = read('workspace?limit=1')['overview']
+          queue = 'workspace?top_pct=10&model_version=' + first['model_version']
+          original = read(queue)['risk']
+          assert original['total'] == first['review_capacity']
+          curve = read('system-status')['quality_summary']['review_curve']
+          assert next(p for p in curve if p['top_pct'] == 10) == {
+              'top_pct': 10, 'reviewed': original['total'], 'captured': first['captured_churners']}
           run('all', '--customers', '100', '--seed', '2').check_returncode()
           second = read('workspace?limit=1')['overview']
           assert first['model_version'] != second['model_version']
+          try:
+              read(queue)
+          except urllib.error.HTTPError as error:
+              assert error.code == 409
+          else:
+              raise AssertionError('A stale review link must not serve a different queue')
           restore = ('restore-release', '--model-version', first['model_version'], '--expected-active')
           assert run(*restore, first['model_version']).returncode == 1
           assert read('workspace?limit=1')['overview'] == second
           run(*restore, second['model_version']).check_returncode()
           assert read('workspace?limit=1')['overview'] == first
+          assert read(queue)['risk'] == original
           state = read('system-status')
           assert state['model_artifact_state'] == 'verified'
           assert [(r['mode'], r['state']) for r in state['runs'][:2]] == [

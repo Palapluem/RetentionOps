@@ -1,5 +1,18 @@
 "use client";
 
+import {
+  CalendarDays,
+  ChartNoAxesCombined,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  FlaskConical,
+  Layers,
+  LayoutDashboard,
+  RefreshCw,
+  Users,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -8,6 +21,7 @@ import {
   type JobPage,
   number,
   percent,
+  ReviewConflict,
   type Risk,
   readData,
   shortDate,
@@ -16,33 +30,13 @@ import {
 } from "../lib/data";
 
 export type View = "system" | "overview" | "risk" | "cohorts" | "status";
-const views: { id: View; label: string; description: string }[] = [
-  {
-    id: "system",
-    label: "System dashboard",
-    description: "Follow the local pipeline, verify the active release and check source readiness.",
-  },
-  {
-    id: "overview",
-    label: "Overview",
-    description: "A clear view of subscriber risk and cohort outcomes.",
-  },
-  {
-    id: "risk",
-    label: "Risk explorer",
-    description: "Find subscribers to review and inspect the observations behind each score.",
-  },
-  {
-    id: "cohorts",
-    label: "Cohort analytics",
-    description: "Compare churn across mature cohorts at each historical cutoff.",
-  },
-  {
-    id: "status",
-    label: "Data & model",
-    description: "Trace the published results to their source, model and pipeline run.",
-  },
-];
+const views = [
+  { id: "system", label: "System dashboard", short: "System", icon: LayoutDashboard },
+  { id: "overview", label: "Overview", short: "Overview", icon: ChartNoAxesCombined },
+  { id: "risk", label: "Risk explorer", short: "Risk", icon: Users },
+  { id: "cohorts", label: "Cohorts", short: "Cohorts", icon: Layers },
+  { id: "status", label: "Data & model", short: "Model", icon: Database },
+] as const;
 const bandName = { high: "High", watch: "Watch", low: "Lower" };
 const runNames: Record<string, string> = {
   events: "Event pipeline",
@@ -59,7 +53,7 @@ const featureNames: Record<string, string> = {
   monthly_fee: "Monthly fee (simulated units)",
   auto_renew: "Auto-renew enabled",
 };
-type Filters = { search: string; band: string; auto: string };
+type Filters = { search: string; band: string; auto: string; top?: string; version?: string };
 const emptyFilters: Filters = { search: "", band: "all", auto: "all" };
 const pageSize = 12;
 
@@ -76,6 +70,8 @@ function riskLocation(params: { get: (name: string) => string | null }) {
       : 1;
   return {
     filters: {
+      top: params.get("top_pct") ?? undefined,
+      version: params.get("model_version") ?? undefined,
       search: /^[A-Za-z0-9-]{0,32}$/.test(search) ? search : "",
       band: band && ["high", "watch", "low"].includes(band) ? band : "all",
       auto: auto === "0" || auto === "1" ? auto : "all",
@@ -84,8 +80,15 @@ function riskLocation(params: { get: (name: string) => string | null }) {
   };
 }
 
-function riskHref(filters: Filters, offset: number) {
+function queueParams(filters: Filters) {
   const params = new URLSearchParams();
+  if (filters.top !== undefined) params.set("top_pct", filters.top);
+  if (filters.version !== undefined) params.set("model_version", filters.version);
+  return params;
+}
+
+function riskHref(filters: Filters, offset: number) {
+  const params = queueParams(filters);
   if (filters.search) params.set("search", filters.search);
   if (filters.band !== "all") params.set("band", filters.band);
   if (filters.auto !== "all") params.set("auto_renew", filters.auto);
@@ -119,8 +122,9 @@ function RiskFiltersForm({
           name="search"
           type="search"
           autoComplete="off"
-          placeholder="Search SYN-00001"
-          pattern="[A-Za-z0-9-]*"
+          placeholder="e.g. SYN-00001…"
+          spellCheck={false}
+          pattern="[A-Za-z0-9\-]*"
           title="Use letters, digits and hyphens."
           maxLength={32}
           value={filters.search}
@@ -135,7 +139,7 @@ function RiskFiltersForm({
           value={filters.band}
           onChange={(event) => setFilters({ ...filters, band: event.target.value })}
         >
-          <option value="all">All risk bands</option>
+          <option value="all">Any band</option>
           <option value="high">High</option>
           <option value="watch">Watch</option>
           <option value="low">Lower</option>
@@ -149,7 +153,7 @@ function RiskFiltersForm({
           value={filters.auto}
           onChange={(event) => setFilters({ ...filters, auto: event.target.value })}
         >
-          <option value="all">All renewal settings</option>
+          <option value="all">On or off</option>
           <option value="1">On</option>
           <option value="0">Off</option>
         </select>
@@ -161,7 +165,7 @@ function RiskFiltersForm({
         type="button"
         className="button secondary"
         onClick={() => {
-          setFilters(emptyFilters);
+          setFilters({ ...applied, ...emptyFilters });
           clear();
         }}
       >
@@ -176,11 +180,13 @@ export function Frame({
   children,
   refresh,
   cutoff,
+  context,
 }: {
   view: View;
   children: ReactNode;
   refresh: () => void;
   cutoff?: string;
+  context?: ReactNode;
 }) {
   const selected = views.find((v) => v.id === view) ?? views[0];
   return (
@@ -188,67 +194,62 @@ export function Frame({
       <a className="skip-link" href="#content">
         Skip to content
       </a>
-      <aside className="sidebar">
-        <Link href="/" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            R
+      <header className="masthead">
+        <div className="masthead-inner">
+          <Link href="/" className="brand">
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path
+                d="M4 29V4h13a9 9 0 1 1 0 18h-1l7 7M11 29V11h6a2 2 0 1 1 0 4h-6"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+            </svg>
+            RetentionOps
+          </Link>
+          <nav aria-label="Main navigation">
+            {views.map(({ id, label, short, icon: Icon }) => (
+              <Link
+                key={id}
+                href={id === "system" ? "/" : `/${id}`}
+                className="nav-item"
+                aria-label={label}
+                aria-current={view === id ? "page" : undefined}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span className="wide-label">{id === "system" ? short : label}</span>
+                <span className="compact-label">{short}</span>
+              </Link>
+            ))}
+          </nav>
+          <span className="synthetic">
+            <FlaskConical size={15} aria-hidden="true" /> Synthetic data
           </span>
-          <span>
-            RetentionOps<small>Subscriber intelligence</small>
-          </span>
-        </Link>
-        <nav aria-label="Main navigation">
-          {views.map((v) => (
-            <Link
-              key={v.id}
-              href={v.id === "system" ? "/" : `/${v.id}`}
-              className={view === v.id ? "nav-item active" : "nav-item"}
-              aria-current={view === v.id ? "page" : undefined}
-            >
-              {v.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="sidebar-note">
-          <span className="source-dot" aria-hidden="true" />
-          Synthetic subscriptions
-          <p>
-            Historical analysis.
-            <br />
-            No live customer data.
-          </p>
         </div>
-      </aside>
+      </header>
       <div className="workspace">
-        <header className="topbar">
-          <span>Retention intelligence / {selected.label}</span>
-          <button type="button" className="button secondary" onClick={refresh}>
-            Refresh view
-          </button>
-        </header>
         <main id="content">
           <div className="page-heading">
-            <div>
-              <h1>{selected.label}</h1>
-              <p>{selected.description}</p>
+            <h1>{view === "system" ? "Retention review" : selected.label}</h1>
+            {context}
+            <div className="view-tools">
+              {cutoff && (
+                <span>
+                  <CalendarDays size={15} aria-hidden="true" /> Cutoff {shortDate(cutoff)}
+                </span>
+              )}
+              <button
+                type="button"
+                className="button secondary"
+                aria-label="Refresh view"
+                onClick={refresh}
+              >
+                <RefreshCw size={15} aria-hidden="true" /> Refresh
+              </button>
             </div>
-            <span className="badge synthetic">Synthetic data</span>
-          </div>
-          <div className="provenance">
-            <span aria-hidden="true">◷</span>
-            <span>
-              {cutoff
-                ? `Historical prediction cutoff: ${shortDate(cutoff)}. `
-                : "Historical synthetic analysis. "}
-              Scores are simulated; they do not measure campaign effectiveness.
-            </span>
           </div>
           {children}
         </main>
-        <footer>
-          RetentionOps · Synthetic historical workspace
-          <span>Risk is predictive, not a causal campaign effect.</span>
-        </footer>
+        <footer>Historical synthetic data. Scores do not measure campaign impact.</footer>
       </div>
     </div>
   );
@@ -290,15 +291,26 @@ function Metrics({ data }: { data: WorkspaceData }) {
   );
 }
 
-function CohortTrend({ data }: { data: WorkspaceData }) {
+function CohortTrend({
+  data,
+  index,
+  select,
+}: {
+  data: WorkspaceData;
+  index: number;
+  select: (index: number) => void;
+}) {
   const { items } = data.cohorts;
-  const [index, setIndex] = useState(items.length - 1);
   const selected = items[index] || items[items.length - 1];
   if (!selected) return <p>No mature cohort observations are available.</p>;
+  const previous = items[index - 1];
+  const difference = previous
+    ? Math.round((selected.churn_rate - previous.churn_rate) * 1000) / 10
+    : null;
   const max = Math.max(0.1, ...items.map((c) => c.churn_rate));
   return (
     <div className="cohort-visual">
-      <div className="chart-summary">
+      <div className="chart-summary" aria-live="polite">
         <div>
           <span className="muted">{shortDate(selected.as_of_date)}</span>
           <strong>{percent(selected.churn_rate)}</strong>
@@ -320,14 +332,11 @@ function CohortTrend({ data }: { data: WorkspaceData }) {
             key={c.as_of_date}
             className={i === index ? "cohort-column selected" : "cohort-column"}
             aria-pressed={i === index}
-            onClick={() => setIndex(i)}
+            onClick={() => select(i)}
           >
             <span className="bar-label">{percent(c.churn_rate)}</span>
             <span className="chart-track" aria-hidden="true">
-              <span
-                className="chart-fill"
-                style={{ height: `${Math.max(2, (c.churn_rate / max) * 100)}%` }}
-              />
+              <span className="chart-fill" style={{ height: `${(c.churn_rate / max) * 100}%` }} />
             </span>
             <span>{shortDate(c.as_of_date).split(" ").slice(1, 2).join("")}</span>
             <small>{c.partition}</small>
@@ -335,11 +344,36 @@ function CohortTrend({ data }: { data: WorkspaceData }) {
           </button>
         ))}
       </section>
-      <p className="caption">
-        Each bar uses its own mature eligible cohort. Training and validation outcomes are shown for
-        context.
+      <p className="cohort-change" aria-live="polite">
+        {difference === null ? (
+          "First mature cohort. No earlier cutoff to compare."
+        ) : (
+          <>
+            <strong>
+              {difference > 0 ? "+" : ""}
+              {difference.toFixed(1)} percentage {Math.abs(difference) === 1 ? "point" : "points"}
+            </strong>{" "}
+            vs. {shortDate(previous.as_of_date)} ({number(previous.churned)} of{" "}
+            {number(previous.eligible)} churned).
+          </>
+        )}
       </p>
     </div>
+  );
+}
+
+function CohortHistory({ data }: { data: WorkspaceData }) {
+  const [index, setIndex] = useState(data.cohorts.items.length - 1);
+  return (
+    <section className="panel">
+      <div className="section-heading">
+        <h2>Cohort history</h2>
+        <Link href="/cohorts" className="text-link">
+          Explore cohorts
+        </Link>
+      </div>
+      <CohortTrend data={data} index={index} select={setIndex} />
+    </section>
   );
 }
 
@@ -355,12 +389,12 @@ function ScrollArea({ label, children }: { label: string; children: ReactNode })
 function RiskTable({ items, open }: { items: Risk[]; open: (row: Risk) => void }) {
   return (
     <ScrollArea label="Ranked subscriber table">
-      <table>
+      <table className="risk-table">
         <thead>
           <tr>
             <th scope="col">Subscriber</th>
-            <th scope="col">Churn probability</th>
-            <th scope="col">Risk band</th>
+            <th scope="col">Churn risk</th>
+            <th scope="col">Band</th>
             <th scope="col">Active days / 30</th>
             <th scope="col">Failed payments / 90d</th>
             <th scope="col">Auto-renew</th>
@@ -370,9 +404,19 @@ function RiskTable({ items, open }: { items: Risk[]; open: (row: Risk) => void }
           {items.map((row) => (
             <tr key={row.customer_id}>
               <td>
-                <button type="button" className="customer-link" onClick={() => open(row)}>
+                <button
+                  type="button"
+                  id={`subscriber-${row.customer_id}`}
+                  className="customer-link"
+                  onClick={() => open(row)}
+                >
                   {row.customer_id}
                 </button>
+                <small className="mobile-inputs">
+                  <span>Active {row.active_days_30d}/30d</span>
+                  <span>Failed payments {row.payment_failures_90d}/90d</span>
+                  <span>Renew {row.auto_renew ? "on" : "off"}</span>
+                </small>
               </td>
               <td>
                 <div className="probability">
@@ -452,6 +496,7 @@ function Evaluation({ data }: { data: WorkspaceData }) {
 
 function CohortsView({ data }: { data: WorkspaceData }) {
   const eventDerived = Boolean(data.status.event_release_id);
+  const [index, setIndex] = useState(data.cohorts.items.length - 1);
   return (
     <>
       <section className="panel">
@@ -459,7 +504,7 @@ function CohortsView({ data }: { data: WorkspaceData }) {
           <h2>{eventDerived ? "Simulated renewal outcomes" : "Simulated snapshot outcomes"}</h2>
           <span className="subtle-label">Label freeze {shortDate(data.cohorts.label_freeze)}</span>
         </div>
-        <CohortTrend data={data} />
+        <CohortTrend data={data} index={index} select={setIndex} />
       </section>
       <section className="panel">
         <div className="section-heading">
@@ -469,22 +514,25 @@ function CohortsView({ data }: { data: WorkspaceData }) {
           </span>
         </div>
         <ScrollArea label="Cohort breakdown">
-          <table>
+          <table className="cohort-table">
             <thead>
               <tr>
                 <th scope="col">Cutoff</th>
                 <th scope="col">Partition</th>
                 <th scope="col">Eligible</th>
                 <th scope="col">Churned</th>
-                <th scope="col">Observed churn</th>
+                <th scope="col">Churn rate</th>
                 <th scope="col">Avg. active days</th>
                 <th scope="col">Auto-renew share</th>
               </tr>
             </thead>
             <tbody>
-              {data.cohorts.items.map((c) => (
-                <tr key={c.as_of_date}>
-                  <td>{shortDate(c.as_of_date)}</td>
+              {data.cohorts.items.map((c, i) => (
+                <tr key={c.as_of_date} aria-current={index === i ? "true" : undefined}>
+                  <th scope="row">
+                    {shortDate(c.as_of_date)}
+                    <small className="mobile-partition">{c.partition}</small>
+                  </th>
                   <td>
                     <span className="badge neutral">{c.partition}</span>
                   </td>
@@ -624,7 +672,7 @@ export function RunHistoryTable({
   return (
     <>
       <ScrollArea label={label}>
-        <table>
+        <table className="run-table">
           <thead>
             <tr>
               <th scope="col">Started</th>
@@ -671,7 +719,7 @@ export function RunHistoryTable({
 
 type DetailState =
   | { kind: "loading"; id: string }
-  | { kind: "error"; message: string }
+  | { kind: "error"; id: string; message: string }
   | { kind: "ready"; data: Customer }
   | null;
 
@@ -685,31 +733,44 @@ export default function Workspace({ view }: { view: View }) {
     data?: WorkspaceData;
     error?: string;
     jobs?: JobPage;
+    reviewError?: boolean;
   } | null>(null);
   const [detail, setDetail] = useState<DetailState>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const detailRequest = useRef<AbortController | null>(null);
-  const query = new URLSearchParams({
-    limit: String(pageSize),
-    offset: String(view === "risk" ? offset : 0),
-  });
+  const focusPage = useRef<number | null>(null);
+  const query = view === "risk" ? queueParams(applied) : new URLSearchParams();
+  query.set("limit", String(pageSize));
+  query.set("offset", String(view === "risk" ? offset : 0));
   if (view === "risk") {
     if (applied.search) query.set("search", applied.search);
     query.set("band", applied.band);
     if (applied.auto !== "all") query.set("auto_renew", applied.auto);
   }
+  const queryVersion = query.get("model_version");
   const path = `workspace?${query.toString()}`;
   const key = `${path}|${refresh}`;
   useEffect(() => {
     const controller = new AbortController();
     readData<WorkspaceData>(path, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ key, data });
+        if (controller.signal.aborted) return;
+        if (
+          data.risk.model_version !== data.overview.model_version ||
+          (queryVersion && data.risk.model_version !== queryVersion)
+        ) {
+          throw new ReviewConflict("The returned ranking does not match the selected release.");
+        }
+        setResult({ key, data });
       })
       .catch((error) => {
         if (controller.signal.aborted) return;
         const message =
           error instanceof Error ? error.message : "Published results are unavailable.";
+        if (error instanceof ReviewConflict) {
+          setResult({ key, error: message, reviewError: true });
+          return;
+        }
         setResult({ key, error: message });
         readData<JobPage>("jobs", controller.signal)
           .then((jobs) => {
@@ -720,11 +781,19 @@ export default function Workspace({ view }: { view: View }) {
           });
       });
     return () => controller.abort();
-  }, [path, key]);
+  }, [path, key, queryVersion]);
   useEffect(() => () => detailRequest.current?.abort(), []);
   const reload = () => setRefresh((current) => current + 1);
   const current = result?.key === key ? result : null;
   const data = current?.data;
+  useEffect(() => {
+    if (!current || focusPage.current === null) return;
+    const first = current.data?.risk.items[0];
+    if (first && view === "risk" && offset === focusPage.current) {
+      document.getElementById(`subscriber-${first.customer_id}`)?.focus();
+    }
+    focusPage.current = null;
+  }, [current, view, offset]);
   if (!current)
     return (
       <Frame view={view} refresh={reload}>
@@ -736,6 +805,18 @@ export default function Workspace({ view }: { view: View }) {
           </div>
           <h2>Loading published results</h2>
           <p>Checking the active data and model publication.</p>
+        </section>
+      </Frame>
+    );
+  if (current.reviewError)
+    return (
+      <Frame view={view} refresh={reload}>
+        <section className="state-panel" role="alert">
+          <h2>Choose a new review queue</h2>
+          <p>{current.error}</p>
+          <Link href="/" className="button primary">
+            Return to retention review
+          </Link>
         </section>
       </Frame>
     );
@@ -782,29 +863,48 @@ export default function Workspace({ view }: { view: View }) {
     );
 
   const displayedVersion = data.overview.model_version;
+  const visibleRows = view === "overview" ? data.risk.items.slice(0, 5) : data.risk.items;
+  const currentId = detail?.kind === "ready" ? detail.data.customer_id : detail?.id;
+  const selectedIndex = visibleRows.findIndex((row) => row.customer_id === currentId);
   async function openCustomer(row: Risk) {
     detailRequest.current?.abort();
     const request = new AbortController();
     detailRequest.current = request;
     setDetail({ kind: "loading", id: row.customer_id });
-    dialog.current?.showModal();
+    if (!dialog.current?.open) dialog.current?.showModal();
     try {
       const customer = await readData<Customer>(
         `customers/${row.customer_id}?model_version=${displayedVersion}`,
         request.signal,
       );
-      if (!request.signal.aborted && dialog.current?.open)
-        setDetail({ kind: "ready", data: customer });
+      if (request.signal.aborted || !dialog.current?.open) return;
+      if (
+        customer.customer_id !== row.customer_id ||
+        customer.model_version !== displayedVersion ||
+        customer.source_release_id !== data?.status.source_release_id ||
+        customer.as_of_date !== row.as_of_date ||
+        customer.churn_probability !== row.churn_probability
+      ) {
+        throw new Error(
+          "These details do not match the selected score. Close the review and refresh.",
+        );
+      }
+      setDetail({ kind: "ready", data: customer });
     } catch (error) {
       if (!request.signal.aborted)
         setDetail({
           kind: "error",
+          id: row.customer_id,
           message: error instanceof Error ? error.message : "Details are unavailable.",
         });
     }
   }
+  function changePage(nextOffset: number) {
+    focusPage.current = nextOffset;
+    router.push(riskHref(applied, nextOffset), { scroll: false });
+  }
   function clear() {
-    router.push("/risk", { scroll: false });
+    router.push(riskHref({ ...applied, ...emptyFilters }, 0), { scroll: false });
   }
 
   return (
@@ -813,38 +913,24 @@ export default function Workspace({ view }: { view: View }) {
         <>
           <Metrics data={data} />
           <div className="overview-grid">
-            <section className="panel">
-              <div className="section-heading">
-                <h2>Cohort history</h2>
-                <Link href="/cohorts" className="text-link">
-                  Explore cohorts
-                </Link>
-              </div>
-              <CohortTrend data={data} />
-            </section>
+            <CohortHistory data={data} />
             <section className="review-note">
-              <span className="badge neutral">Review guidance</span>
-              <h2>
-                Start with risk.
-                <br />
-                Review the context.
-              </h2>
+              <h2>Highest scores</h2>
               <p>
-                Use activity, payment history and renewal settings to prepare an informed subscriber
-                review.
+                <strong>{number(data.overview.captured_churners)}</strong> of{" "}
+                {number(data.overview.review_capacity)} churned
               </p>
               <dl>
-                <dt>Observed test-cohort churn</dt>
+                <dt>Top 10% churn rate</dt>
+                <dd>{percent(data.overview.precision_at_10pct)}</dd>
+                <dt>All scored subscribers</dt>
                 <dd>{percent(data.overview.observed_churn_rate)}</dd>
-                <dt>Data mode</dt>
-                <dd>
-                  {data.status.event_release_id
-                    ? "Synthetic subscription events"
-                    : "Simulated snapshots"}
-                </dd>
               </dl>
-              <Link className="button primary" href="/risk">
-                Open risk explorer
+              <Link
+                className="button primary"
+                href={riskHref({ ...emptyFilters, top: "10", version: displayedVersion }, 0)}
+              >
+                Review top 10%
               </Link>
             </section>
           </div>
@@ -856,11 +942,14 @@ export default function Workspace({ view }: { view: View }) {
                   Top five in the scored cohort. Open a subscriber to inspect their features.
                 </p>
               </div>
-              <Link href="/risk" className="text-link">
+              <Link
+                href={riskHref({ ...emptyFilters, version: displayedVersion }, 0)}
+                className="text-link"
+              >
                 View full ranking
               </Link>
             </div>
-            <RiskTable items={data.risk.items.slice(0, 5)} open={openCustomer} />
+            <RiskTable items={visibleRows} open={openCustomer} />
           </section>
           <Evaluation data={data} />
         </>
@@ -868,17 +957,30 @@ export default function Workspace({ view }: { view: View }) {
       {view === "risk" && (
         <>
           <div className="risk-context">
+            {applied.top ? (
+              <p>
+                <strong>Top {Number(applied.top)}% queue</strong> (
+                {number(Math.ceil((data.overview.customers * Number(applied.top)) / 100))} of{" "}
+                {number(data.overview.customers)}){" "}
+                <Link
+                  className="text-link"
+                  href={riskHref({ ...emptyFilters, version: displayedVersion }, 0)}
+                >
+                  Show all subscribers
+                </Link>
+              </p>
+            ) : (
+              <p>
+                <strong>{number(data.overview.customers)}</strong> scored subscribers
+              </p>
+            )}
             <p>
-              <strong>{number(data.overview.customers)}</strong> scored subscribers <span>·</span>{" "}
-              {shortDate(data.overview.score_cutoff)}
-            </p>
-            <p>
-              High ≥40% <span>·</span> Watch 20–40% <span>·</span> Lower &lt;20%
+              High ≥40% <span /> Watch 20–&lt;40% <span /> Lower &lt;20%
             </p>
           </div>
           <section className="panel risk-panel">
             <RiskFiltersForm
-              key={`${applied.search}|${applied.band}|${applied.auto}|${offset}`}
+              key={path}
               applied={applied}
               apply={(filters) => router.push(riskHref(filters, 0), { scroll: false })}
               clear={clear}
@@ -888,16 +990,12 @@ export default function Workspace({ view }: { view: View }) {
               <span role="status">{number(data.risk.total)} matches</span>
             </div>
             {data.risk.items.length ? (
-              <RiskTable items={data.risk.items} open={openCustomer} />
+              <RiskTable items={visibleRows} open={openCustomer} />
             ) : data.risk.total ? (
               <div className="empty-state">
                 <h3>This page is outside the current results</h3>
                 <p>The published cohort or result count may have changed. Open the first page.</p>
-                <button
-                  type="button"
-                  className="button secondary"
-                  onClick={() => router.push(riskHref(applied, 0), { scroll: false })}
-                >
+                <button type="button" className="button secondary" onClick={() => changePage(0)}>
                   Go to first page
                 </button>
               </div>
@@ -923,11 +1021,7 @@ export default function Workspace({ view }: { view: View }) {
                   type="button"
                   className="button secondary"
                   disabled={offset === 0}
-                  onClick={() =>
-                    router.push(riskHref(applied, Math.max(0, offset - pageSize)), {
-                      scroll: false,
-                    })
-                  }
+                  onClick={() => changePage(Math.max(0, offset - pageSize))}
                   aria-label="Previous page"
                 >
                   Previous
@@ -936,9 +1030,7 @@ export default function Workspace({ view }: { view: View }) {
                   type="button"
                   className="button secondary"
                   disabled={offset + pageSize >= data.risk.total}
-                  onClick={() =>
-                    router.push(riskHref(applied, offset + pageSize), { scroll: false })
-                  }
+                  onClick={() => changePage(offset + pageSize)}
                   aria-label="Next page"
                 >
                   Next
@@ -956,6 +1048,7 @@ export default function Workspace({ view }: { view: View }) {
         aria-labelledby="customer-title"
         onClose={() => {
           detailRequest.current?.abort();
+          if (currentId) document.getElementById(`subscriber-${currentId}`)?.focus();
           setDetail(null);
         }}
         onClick={(event) => {
@@ -977,14 +1070,44 @@ export default function Workspace({ view }: { view: View }) {
               aria-label="Close customer details"
               onClick={() => dialog.current?.close()}
             >
-              ×
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
+          {selectedIndex >= 0 && (
+            <div className="detail-stepper">
+              <button
+                type="button"
+                className="button secondary"
+                aria-label="Previous subscriber"
+                disabled={selectedIndex === 0}
+                onClick={() => openCustomer(visibleRows[selectedIndex - 1])}
+              >
+                <ChevronLeft size={15} aria-hidden="true" />
+                Previous
+              </button>
+              <span aria-live="polite">
+                {selectedIndex + 1} of {visibleRows.length}
+                <span className="visually-hidden"> on this page</span>
+              </span>
+              <button
+                type="button"
+                className="button secondary"
+                aria-label="Next subscriber"
+                disabled={selectedIndex === visibleRows.length - 1}
+                onClick={() => openCustomer(visibleRows[selectedIndex + 1])}
+              >
+                Next
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {detail?.kind === "loading" && <p role="status">Loading {detail.id}…</p>}
           {detail?.kind === "error" && <p role="alert">{detail.message}</p>}
           {detail?.kind === "ready" && (
             <>
-              <p className="detail-id">{detail.data.customer_id}</p>
+              <p className="detail-id" aria-live="polite">
+                {detail.data.customer_id}
+              </p>
               <div className="detail-risk">
                 <strong>{percent(detail.data.churn_probability)}</strong>
                 <span className={`badge ${detail.data.risk_band}`}>
