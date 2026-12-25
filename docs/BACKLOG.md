@@ -17,6 +17,7 @@ evidence, branch and PR before implementation.
 - [Add local privacy-bounded AI insights and data-quality monitoring](https://github.com/Palapluem/RetentionOps/issues/22) — ROP-016; aggregate-only System monitoring and optional local Ollama, with mocked-provider CI and no paid/cloud dependency.
 - [Verify served cohorts and keep local insights aligned with the displayed release](https://github.com/Palapluem/RetentionOps/issues/24) — ROP-017; shared publication checks, visible holdout denominators and release-aware local insight results.
 - [Detect silent publication drift and restore a verified local release](https://github.com/Palapluem/RetentionOps/issues/26) — ROP-018; [clean-checkout and recovery evidence](evidence/ROP-018_2026-12-25.md). The API image excludes the training stack. The full Python audit remains blocked by [LightGBM #27](https://github.com/Palapluem/RetentionOps/issues/27).
+- [Recheck local AI reviews and link to release evidence](https://github.com/Palapluem/RetentionOps/issues/29) — ROP-019; [native Qwen3 test, release switch and mobile checks](evidence/ROP-019_2026-12-25.md).
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

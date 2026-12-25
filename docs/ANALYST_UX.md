@@ -54,7 +54,7 @@ empty or first-failed System state accessible before score readiness is availabl
 An attempt recorded as running is shown as the last recorded state, not as proof that the
 process is still alive; interrupted attempts that Python catches report their error type.
 
-Next.js handles a single same-origin read proxy with a fixed backend and allowlisted paths;
+Next.js proxies allowlisted reads and one same-origin insight action to a fixed backend;
 FastAPI validates inputs and response models. Types are generated from exported OpenAPI.
 No secrets/backend credentials enter browser bundles, no write actions or arbitrary URL
 proxying, and no external fonts/charts/analytics. Local and Compose ports bind to loopback.
@@ -70,3 +70,11 @@ select approved observation/next-step IDs, and the API renders their values from
 release. If the response belongs to a different model, source or cutoff from the one
 on screen, the page hides the observations and offers to refresh. Analysts can continue
 using the dashboard during inference or when the runtime is unavailable.
+
+System places the review next to the last checked release. Its link moves keyboard focus to
+the cohort table, source coverage or average precision comparison without fetching a new
+release. The comparison labels validation, frozen test and test prior separately on a 0–1
+scale. Missing validation evidence displays as `N/A` and cannot trigger a comparison prompt.
+On small screens the five navigation links wrap into two rows. Check the navigation width
+separately from the document width: the page can fit while the last two links are clipped.
+See [desktop, mobile and stale-result screenshots](evidence/ROP-019_2026-12-25.md).

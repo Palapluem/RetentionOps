@@ -7,6 +7,8 @@ December 25 checkpoint: [local recovery and clean-checkout tests](evidence/ROP-0
 passed on synthetic data. The full training lock audit reports [one unpatched LightGBM
 advisory](https://github.com/Palapluem/RetentionOps/issues/27). Keep the dependency and release
 gates open. Neither image isolation nor a successful local rollback closes those gates.
+The [native Ollama browser and release-switch drill](evidence/ROP-019_2026-12-25.md)
+verified the optional review on synthetic data only.
 
 - [ ] Approved source rights, data classification, eligible population and label definition.
 - [ ] Private cloud resources, regional alignment, budget alerts and least-privilege IAM verified.

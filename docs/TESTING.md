@@ -9,6 +9,7 @@
 | Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
 | API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected LightGBM consistency, bounds, stable risk sort/pagination, no mixed active version |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
+| Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
 | Engineering | Ruff, pinned hashed install, dependency audit, tracked-file hygiene, HTTP smoke, clean checkout |
 | Containers | Empty API/web startup → failed intake still visible → synthetic pipeline → shared-volume readiness; CI records actual result |
 | Cloud (planned) | Real job IDs, warehouse reconciliation, auth denial, query budget and rollback evidence |
@@ -27,3 +28,20 @@ unverified until actually executed.
 The integrated local checkpoint is recorded in
 [System workspace evidence](evidence/SYSTEM_WORKSPACE_2026-11-07.md). Service liveness is
 independent of score readiness so the operational UI can show a first failed source run.
+
+## Optional native model drill
+
+Follow [README verification](../README.md#verify) through the web build and Chromium install.
+Start the [local model](../README.md#optional-local-ai-insight-no-api-key) with cloud disabled.
+From the repository root with the Python environment active, run:
+
+```bash
+npm --prefix apps/web run test:ai:local
+```
+
+The test uses a new temporary 150-customer event publication and the production web build
+on loopback. It checks for no automatic request, a single bodyless POST on click, matching
+model/source/cutoff, bounded observations and focus at the selected evidence. It expects a
+real model response, not a particular choice of ID. The live suite disables traces and
+refuses to run under CI. Normal `test:e2e` runs without Ollama. See the [separate 650-row
+release-switch exercise](evidence/ROP-019_2026-12-25.md).
