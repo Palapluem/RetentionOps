@@ -47,6 +47,11 @@ test("home shows the actual local system release and source boundary", async ({
     page.getByText(actual.active_release.event_release_id, { exact: true }),
   ).toBeVisible();
   await expect(page.getByText(actual.active_release.model_sha256, { exact: true })).toBeVisible();
+  expect(actual.active_release.publication_sha256).toMatch(/^[0-9a-f]{64}$/);
+  await expect(page.getByText("Content verified", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(actual.active_release.publication_sha256, { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText(`${actual.scored_customers} rows reconciled`, { exact: true }),
   ).toBeVisible();
@@ -77,6 +82,20 @@ test("home shows the actual local system release and source boundary", async ({
   const estimator =
     actual.active_release.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression";
   await expect(page.locator(".evaluation .subtle-label")).toHaveText(estimator);
+});
+
+test("System distinguishes legacy checks and shows restore attempts", async ({ page, request }) => {
+  const system = await (await request.get("/api/retention/system-status")).json();
+  system.active_release.publication_sha256 = null;
+  system.runs[0].mode = "restore-release";
+  system.runs[0].state = "failed";
+  await page.route("**/api/retention/system-status", (route) => route.fulfill({ json: system }));
+  await page.goto("/");
+  await expect(page.getByText(/Legacy checks only/)).toBeVisible();
+  await expect(page.getByText("Content verified", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: "Release restore" })).toContainText(
+    "failed",
+  );
 });
 
 test("local AI insight is opt-in and displays only bounded advisory evidence", async ({

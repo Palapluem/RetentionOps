@@ -6,7 +6,8 @@
 | Cloud account/project/budget/IAM unknown | gcloud/bq absent at initial inspection | Install tooling when needed, inspect privately, prepare concrete plan before approval |
 | Feature/label leakage | Strict snapshot metadata and temporal negative tests implemented | Add event-derived features with independent cutoff/correction fixtures |
 | Snapshot realism | Synthetic feature values and labels only | Do not report real-world/KKBox accuracy or prospective production quality |
-| Mixed stale model results | Active-release query and transaction boundaries implemented | Test multiple runs and rollback; cloud version needs equivalent transaction semantics |
+| Mixed or silently changed results | New publications verify the exact score and feature rows. Legacy reads retain aggregate checks. | Only restore a verified version; preserve a damaged store and rebuild legacy data from a trusted source. Cloud needs equivalent transaction semantics. |
+| Training dependency advisory | [CVE-2026-92786](https://github.com/advisories/GHSA-fhjh-xqqj-cjf5) affects LightGBM 4.7.0; no patched release listed on Dec 25 | Never accept model files or request feature contributions. The API image excludes training libraries. Keep the full audit blocking and retest a patched lock under [#27](https://github.com/Palapluem/RetentionOps/issues/27). |
 | Duplicate replay/source correction | Content-addressed raw and versioned model identity implemented | Preserve previous versions; validate correction lineage before cloud ingestion |
 | Public exposure/PII | Local loopback demo and fixed synthetic schema | Access-controlled production API; no external raw data/public IDs |
 | Cost growth | No cloud resources created | Budget alerts, query bounds, instance/job limits and reviewed cleanup plan |

@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from retentionops.api import create_app
 from retentionops.data import canonical_hash
 from retentionops.pipeline import run_event_pipeline, run_pipeline
+from retentionops.recovery import list_releases, restore_release
+from retentionops.storage import read_connection
 
 
 def replace_manifest(root, manifest):
@@ -47,6 +49,46 @@ def assert_publication_blocked(root):
         "/api/v1/insights", headers={"X-RetentionOps-Local-Insight": "generate"}
     ).json()
     assert insight["reason"] == "publication_unavailable"
+
+
+@pytest.mark.parametrize("change", ["fee", "probability", "artifact_digest"])
+def test_in_range_edits_that_preserve_counts_block_the_whole_release(publication, change):
+    root, _ = publication
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        if change == "fee":
+            result = conn.execute(
+                """UPDATE feature_snapshots SET snapshot=json_set(snapshot,'$.monthly_fee',123.5)
+                   WHERE customer_id='SYN-00001' AND as_of_date='2026-06-30'"""
+            )
+        elif change == "probability":
+            # This stays at the bottom of the ranking, outside the review set.
+            result = conn.execute(
+                """UPDATE predictions SET churn_probability=churn_probability / 2.0
+                   WHERE rowid=(SELECT rowid FROM predictions ORDER BY churn_probability LIMIT 1)"""
+            )
+        else:
+            result = conn.execute(
+                "UPDATE releases SET manifest=json_set(manifest,'$.model_sha256',?)",
+                ("0" * 64,),
+            )
+        assert result.rowcount == 1
+    assert_publication_blocked(root)
+
+
+def test_first_publication_rejects_a_changed_score_inside_the_transaction(publication):
+    root, current = publication
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute("""CREATE TRIGGER damage_scores AFTER INSERT ON predictions
+                        BEGIN UPDATE predictions SET churn_probability=NEW.churn_probability/2
+                        WHERE rowid=NEW.rowid; END""")
+    with pytest.raises(ValueError, match="Published content"):
+        run_pipeline(root, customers=100, seed=2)
+    with read_connection(root) as conn:
+        assert conn.execute("SELECT count(*) FROM releases").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM predictions").fetchone()[0] == 150
+    client = TestClient(create_app(root))
+    assert client.get("/ready").json()["model_version"] == current["model_version"]
+    assert client.get("/api/v1/jobs").json()["items"][0]["state"] == "failed"
 
 
 def test_incomplete_event_watermark_blocks_all_release_views(tmp_path):
@@ -180,6 +222,7 @@ def test_legacy_logistic_release_with_combined_train_totals_is_readable(publicat
     identity = manifest["identity"]
     del identity["cutoff_counts"]
     del identity["evaluation_sha256"]
+    del identity["publication_sha256"]
     identity["config"] = {"seed": 342, "C": 1.0, "max_iter": 500, "protocol": "temporal-v1"}
     old_key = manifest["model_version"]
     manifest["model_version"] = "synthetic-logreg-" + canonical_hash(identity)
@@ -204,8 +247,14 @@ def test_legacy_logistic_release_with_combined_train_totals_is_readable(publicat
     status = client.get("/api/v1/system-status").json()
     assert status["publication_state"] == "ready"
     assert status["active_release"]["model_family"] == "logistic_regression"
+    assert status["active_release"]["publication_sha256"] is None
     assert status["quality_summary"]["source_coverage_status"] == "not_declared"
     assert status["quality_summary"]["captured_churners"] == 5
+    assert list_releases(root)["releases"][0]["state"] == "legacy"
+    current = run_pipeline(root, customers=100, seed=2)["model_version"]
+    with pytest.raises(ValueError, match="legacy"):
+        restore_release(root, manifest["model_version"], current)
+    assert client.get("/ready").json()["model_version"] == current
 
 
 @pytest.mark.parametrize("defect", ["train_rows", "timestamp", "brier"])

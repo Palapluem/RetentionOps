@@ -22,7 +22,7 @@ from .data import (
     ingest_snapshots,
     sha256_file,
 )
-from .integrity import evaluation_hash
+from .integrity import encoded_features, evaluation_hash, publication_hash
 from .runs import tracked_run
 from .storage import publish
 from .training import train_selected
@@ -108,7 +108,17 @@ def fit_and_publish(
         counts = cutoff_counts.setdefault(str(record.as_of_date), {"rows": 0, "churned": 0})
         counts["rows"] += 1
         counts["churned"] += record.churn_30d
+    serialized = io.BytesIO()
+    joblib.dump(model, serialized)
+    model_sha256 = hashlib.sha256(serialized.getbuffer()).hexdigest()
+    predictions = sorted(
+        (r.customer_id, str(r.as_of_date), float(p))
+        for r, p in zip(test, probabilities, strict=True)
+    )
     identity = {
+        "publication_sha256": publication_hash(
+            model_sha256, encoded_features(records), predictions
+        ),
         "cutoff_counts": cutoff_counts,
         "evaluation_sha256": evaluation_hash(protocol),
         "dataset_sha256": source_manifest["dataset_sha256"],
@@ -131,24 +141,25 @@ def fit_and_publish(
     release = model_root / version
     if release.exists():
         manifest = json.loads((release / "manifest.json").read_text())
-        reproduced = io.BytesIO()
-        joblib.dump(model, reproduced)
         if (
             manifest["identity"] != identity
-            or sha256_file(release / "model.joblib") != manifest["model_sha256"]
-            or hashlib.sha256(reproduced.getvalue()).hexdigest() != manifest["model_sha256"]
+            or manifest["model_version"] != version
+            or manifest["model_sha256"] != model_sha256
+            or sha256_file(release / "model.joblib") != model_sha256
         ):
             raise ValueError("Corrupt immutable model release or non-reproducible training")
     else:
         with tempfile.TemporaryDirectory(dir=model_root, prefix=".staging-") as staging:
             staged = Path(staging) / "release"
             staged.mkdir()
-            joblib.dump(model, staged / "model.joblib")
+            (staged / "model.joblib").write_bytes(serialized.getbuffer())
+            if sha256_file(staged / "model.joblib") != model_sha256:
+                raise ValueError("Staged model does not match the selected model")
             manifest = {
                 "model_version": version,
                 "identity": identity,
                 "source": source_manifest,
-                "model_sha256": sha256_file(staged / "model.joblib"),
+                "model_sha256": model_sha256,
                 "source_type": "SYNTHETIC",
                 "not_real_world_performance": True,
                 "feature_origin": source_manifest.get(
@@ -168,9 +179,6 @@ def fit_and_publish(
             }
             (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
             staged.rename(release)
-    scores = [
-        (version, r.customer_id, str(r.as_of_date), float(p))
-        for r, p in zip(test, probabilities, strict=True)
-    ]
+    scores = [(version, *row) for row in predictions]
     publish(root, manifest, scores, snapshots=records, run_id=run_id)
     return manifest

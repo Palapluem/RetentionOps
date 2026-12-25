@@ -27,6 +27,8 @@
 | 2026-11-07 | Use liveness checks to start the local API and web without a publication | Compose checks `/health` and same-origin System status so empty/first-failed state remains visible; `/ready` independently gates score readiness |
 | 2026-11-08 | Fail closed on source-freeze, output collision and score-cutoff inconsistencies | Require completeness through evaluation freeze; protect immutable outputs and verify every score belongs to its manifest cutoff before serving |
 | 2026-12-13 | Verify persisted release facts before activation and on each read | Keep readiness, serving and System aligned. Bind new model identities to per-cutoff counts and saved evaluation, and retain compatibility with older releases that have the required features and lineage. |
+| 2026-12-25 | Bind ordered feature and score rows plus the model checksum to new identities; require this evidence for CLI restore | Aggregate reconciliation missed in-range edits. Keep legacy reads explicit, recheck the target under the writer lock and commit restore success with the pointer. The extra scan is measured at local demo scale in [ROP-018](evidence/ROP-018_2026-12-25.md). |
+| 2026-12-25 | Separate serving and training images using one hash-checked wheel set | The API only reads published scores. Excluding training libraries from the serving image reduces exposure; the full lock audit remains blocking under [#27](https://github.com/Palapluem/RetentionOps/issues/27). |
 
 Revisit a decision when measured evidence changes its assumptions. Record that evidence and
 the relevant issue/PR; do not silently expand infrastructure or label semantics.

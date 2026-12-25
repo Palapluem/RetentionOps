@@ -26,7 +26,6 @@ jobs:
         run: |
           python scripts/export_contracts.py
           git diff --exit-code -- contracts apps/web/lib/schema.d.ts
-      - run: python -m pip_audit -r requirements.lock --require-hashes --disable-pip
       - name: Verify API over HTTP
         run: |
           python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000 &
@@ -34,12 +33,20 @@ jobs:
           trap 'kill "$api_pid"' EXIT
           curl --retry 10 --retry-delay 1 --retry-connrefused --fail http://127.0.0.1:8000/ready
           curl --fail 'http://127.0.0.1:8000/api/v1/risk?limit=5'
+      - run: python -m pip_audit -r requirements.lock --require-hashes --disable-pip
   container:
     name: Container synthetic E2E
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: docker compose up --build --wait api web
+      - name: Verify the serving image excludes training dependencies
+        run: |
+          docker compose exec -T api python - <<'PY'
+          from importlib.util import find_spec
+          for name in ('lightgbm', 'sklearn', 'joblib', 'numpy', 'polars'):
+              assert find_spec(name) is None, name
+          PY
       - name: Verify the first failed source intake remains observable
         run: |
           if docker compose run --rm --build pipeline retentionops ingest-events --root /workspace --input /workspace/missing.jsonl --source-id missing-source --complete-through 2026-11-03; then
@@ -63,7 +70,30 @@ jobs:
           PY
       - run: docker compose run --rm pipeline
       - run: curl --fail http://127.0.0.1:8000/ready
-      - run: curl --fail 'http://127.0.0.1:3000/api/retention/workspace?limit=1'
+      - name: Verify failed and successful restores through the web proxy
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, urllib.request
+          def read(path):
+              with urllib.request.urlopen('http://127.0.0.1:3000/api/retention/' + path, timeout=10) as response:
+                  return json.load(response)
+          def run(*args):
+              return subprocess.run(['docker', 'compose', 'run', '--rm', '-T', 'pipeline',
+                                     'retentionops', *args, '--root', '/workspace'], stdout=subprocess.PIPE)
+          first = read('workspace?limit=1')['overview']
+          run('all', '--customers', '100', '--seed', '2').check_returncode()
+          second = read('workspace?limit=1')['overview']
+          assert first['model_version'] != second['model_version']
+          restore = ('restore-release', '--model-version', first['model_version'], '--expected-active')
+          assert run(*restore, first['model_version']).returncode == 1
+          assert read('workspace?limit=1')['overview'] == second
+          run(*restore, second['model_version']).check_returncode()
+          assert read('workspace?limit=1')['overview'] == first
+          state = read('system-status')
+          assert state['model_artifact_state'] == 'verified'
+          assert [(r['mode'], r['state']) for r in state['runs'][:2]] == [
+              ('restore-release', 'succeeded'), ('restore-release', 'failed')]
+          PY
       - if: always()
         run: docker compose logs api
       - if: always()

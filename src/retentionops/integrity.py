@@ -1,6 +1,9 @@
 """Check materialized release facts in the caller's SQLite transaction."""
 
+import hashlib
+import json
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -24,6 +27,41 @@ class CohortTotals:
     active_days: int = 0
     auto_renew: int = 0
     last_label: date = date.min
+
+
+def encoded_features(records: list[Snapshot]) -> list[tuple[str, str, str]]:
+    return sorted((r.customer_id, str(r.as_of_date), r.model_dump_json()) for r in records)
+
+
+def publication_hash(model_sha256: str, features: Iterable, scores: Iterable) -> str:
+    """Hash keyed rows in customer/cutoff order, without the circular model version."""
+    digest = hashlib.sha256()
+    for section, rows in (("features", features), ("scores", scores)):
+        digest.update(section.encode() + b"\n")
+        for row in rows:
+            encoded = json.dumps(tuple(row), separators=(",", ":"), allow_nan=False)
+            digest.update(encoded.encode() + b"\n")
+    return canonical_hash({"model_sha256": model_sha256, "rows_sha256": digest.hexdigest()})
+
+
+def _verify_content(conn: sqlite3.Connection, manifest: dict) -> None:
+    identity = manifest["identity"]
+    if "publication_sha256" not in identity:  # Older releases have only aggregate checks.
+        return
+    version = (manifest["model_version"],)
+    features = conn.execute(
+        "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots "
+        "WHERE model_version=? ORDER BY customer_id, as_of_date",
+        version,
+    )
+    scores = conn.execute(
+        "SELECT customer_id, as_of_date, churn_probability FROM predictions "
+        "WHERE model_version=? ORDER BY customer_id, as_of_date",
+        version,
+    )
+    actual = publication_hash(manifest["model_sha256"], features, scores)
+    if actual != identity["publication_sha256"]:
+        raise ValueError("Published content does not match the model identity")
 
 
 def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
@@ -192,6 +230,7 @@ def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
     """Verify the persisted rows before activating a release and on every serving read."""
     _verify_source(manifest)
     selection, metrics = _model_selection(manifest)
+    _verify_content(conn, manifest)
     cohorts = cohort_rows(conn, manifest)
     test = cohorts[-1]
     total, joined, earliest, latest, mean_risk, high_risk = conn.execute(

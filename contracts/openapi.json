@@ -1123,6 +1123,17 @@
             "type": "string",
             "title": "Model Sha256"
           },
+          "publication_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Sha256"
+          },
           "feature_schema_sha256": {
             "type": "string",
             "title": "Feature Schema Sha256"
@@ -1199,6 +1210,7 @@
           "feature_origin",
           "dataset_sha256",
           "model_sha256",
+          "publication_sha256",
           "feature_schema_sha256",
           "trained_at",
           "evaluation_freeze",

@@ -231,6 +231,12 @@ function SystemContent({ refresh }: { refresh: () => void }) {
               <dd>{number(data.scored_customers ?? 0)}</dd>
               <dt>Historical cutoff</dt>
               <dd>{data.score_cutoff ? shortDate(data.score_cutoff) : "Unavailable"}</dd>
+              <dt>Score & feature integrity</dt>
+              <dd className={active.publication_sha256 ? "system-ok" : "system-warning"}>
+                {active.publication_sha256
+                  ? "Content verified"
+                  : "Legacy checks only · rebuild before restore"}
+              </dd>
               <dt>Model artifact</dt>
               <dd
                 className={
@@ -267,6 +273,14 @@ function SystemContent({ refresh }: { refresh: () => void }) {
                 <dd>
                   <code>{active.dataset_sha256}</code>
                 </dd>
+                {active.publication_sha256 && (
+                  <>
+                    <dt>Publication SHA-256</dt>
+                    <dd>
+                      <code>{active.publication_sha256}</code>
+                    </dd>
+                  </>
+                )}
                 <dt>Model SHA-256</dt>
                 <dd>
                   <code>{active.model_sha256}</code>

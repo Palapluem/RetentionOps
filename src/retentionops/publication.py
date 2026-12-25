@@ -114,6 +114,7 @@ class ModelStatus(Contract):
     feature_origin: str
     dataset_sha256: str
     model_sha256: str
+    publication_sha256: str | None
     feature_schema_sha256: str
     trained_at: datetime
     evaluation_freeze: date
@@ -210,6 +211,7 @@ def _model_status(manifest, selection, runs):
         feature_origin=manifest["feature_origin"],
         dataset_sha256=manifest["identity"]["dataset_sha256"],
         model_sha256=manifest["model_sha256"],
+        publication_sha256=manifest["identity"].get("publication_sha256"),
         feature_schema_sha256=manifest["identity"]["feature_schema_sha256"],
         trained_at=manifest["trained_at"],
         evaluation_freeze=manifest["evaluation_freeze"],

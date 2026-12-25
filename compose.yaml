@@ -1,11 +1,14 @@
 services:
   pipeline:
-    build: .
-    command: ["retentionops", "events", "--root", "/workspace"]
+    build:
+      context: .
+      target: pipeline
     volumes:
       - demo:/workspace
   api:
-    build: .
+    build:
+      context: .
+      target: api
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

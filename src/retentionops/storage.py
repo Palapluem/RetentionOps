@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .data import Snapshot
-from .publication import verified_publication
+from .integrity import encoded_features
+from .publication import Publication, verified_publication
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS releases (
@@ -60,10 +61,7 @@ def publish(
         score_keys = {(row[1], row[2]) for row in scores}
         if len(feature_keys) != len(snapshots) or not score_keys <= feature_keys:
             raise ValueError("Score/feature key reconciliation failed")
-        encoded_snapshots = sorted(
-            [(r.customer_id, str(r.as_of_date), r.model_dump_json()) for r in snapshots],
-            key=lambda row: (row[0], row[1]),
-        )
+        encoded_snapshots = encoded_features(snapshots)
     path = root / "artifacts" / "serving.sqlite"
     path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(path, timeout=30) as conn:
@@ -115,26 +113,40 @@ def publish(
                     [(version, *row) for row in encoded_snapshots],
                 )
         # Include read-side reconciliation in the same rollback boundary as activation.
-        verified_publication(conn, manifest, runs=[])
-        conn.execute(
-            "INSERT INTO active_release VALUES (1, ?) "
-            "ON CONFLICT(slot) DO UPDATE SET model_version=excluded.model_version",
-            (version,),
+        release = verified_publication(conn, manifest, runs=[])
+        activate(conn, release, run_id)
+
+
+def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None) -> None:
+    """Switch the pointer and finish the job in the caller's verification transaction."""
+    if not conn.in_transaction:
+        raise ValueError("Activation requires a publication transaction")
+    if release.status.publication_sha256 is None:
+        raise ValueError("Rebuild a legacy publication before activation")
+    version = release.status.model_version
+    pointer = conn.execute(
+        "INSERT INTO active_release VALUES (1, ?) "
+        "ON CONFLICT(slot) DO UPDATE SET model_version=excluded.model_version",
+        (version,),
+    )
+    if pointer.rowcount != 1:
+        raise sqlite3.IntegrityError("Active release was not updated")
+    if run_id is not None:
+        started = conn.execute(
+            "SELECT started_at FROM pipeline_runs WHERE run_id=? AND state='running'",
+            (run_id,),
+        ).fetchone()
+        if started is None:
+            raise ValueError("Publication requires a running job")
+        finished = datetime.now(UTC)
+        elapsed = max(0, (finished - datetime.fromisoformat(started[0])).total_seconds())
+        completed = conn.execute(
+            "UPDATE pipeline_runs SET state='succeeded', finished_at=?, model_version=?, "
+            "output_rows=?, elapsed_seconds=? WHERE run_id=? AND state='running'",
+            (finished.isoformat(), version, release.overview.customers, elapsed, run_id),
         )
-        if run_id is not None:
-            started = conn.execute(
-                "SELECT started_at FROM pipeline_runs WHERE run_id=? AND state='running'",
-                (run_id,),
-            ).fetchone()
-            if started is None:
-                raise ValueError("Publication requires a running job")
-            finished = datetime.now(UTC)
-            elapsed = max(0, (finished - datetime.fromisoformat(started[0])).total_seconds())
-            conn.execute(
-                "UPDATE pipeline_runs SET state='succeeded', finished_at=?, model_version=?, "
-                "output_rows=?, elapsed_seconds=? WHERE run_id=?",
-                (finished.isoformat(), version, len(scores), elapsed, run_id),
-            )
+        if completed.rowcount != 1:
+            raise sqlite3.IntegrityError("Publication job was not completed")
 
 
 @contextmanager
