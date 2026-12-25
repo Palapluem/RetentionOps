@@ -446,6 +446,7 @@ contract generation ไม่ทำให้ไฟล์เปลี่ยน, b
 
 ยังไม่ได้ทดสอบ container เพราะ Docker daemon socket ไม่มี และไม่ได้ใช้ ADC หรือเรียก GCP
 แม้ติดตั้ง SDK สำหรับทดสอบการสร้าง BigQuery config ก็ใช้ fake client เท่านั้น ผลนี้จึงไม่ใช่
-หลักฐาน IAM, region, cost หรือ integration จริง รายละเอียดคำสั่ง/ผลอยู่ใน
-[ROP-022 evidence](evidence/ROP-022_2026-12-25.md); clean checkout และ GitHub CI ของ combined
-branch ยังต้องทำต่อ
+หลักฐาน IAM, region, cost หรือ integration จริง ทดสอบซ้ำจาก clean detached worktree ที่ commit
+`1de0f15` ผ่าน local smoke, contract, cloud-lock audit, frontend build และ browser 49 tests
+ส่วน GitHub Actions ของ combined branch ยังต้องตรวจต่อ รายละเอียดคำสั่ง/ผลอยู่ใน
+[ROP-022 evidence](evidence/ROP-022_2026-12-25.md)
