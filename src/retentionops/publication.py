@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .integrity import ReleaseFacts, verify_release
+from .integrity import ReleaseFacts, ReviewPoint, verify_release
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -84,6 +84,7 @@ class DataQualitySummary(Contract):
     test_average_precision: Probability
     baseline_average_precision: Probability
     test_brier: Probability
+    review_curve: list[ReviewPoint]
     review_capacity: int
     precision_at_10pct: Probability
     recall_at_10pct: Probability
@@ -145,7 +146,7 @@ def verified_publication(
         overview=summary,
         cohorts=cohorts,
         status=status,
-        quality=_quality_summary(manifest, summary, cohorts, status),
+        quality=_quality_summary(manifest, summary, cohorts, status, facts.review_curve),
     )
 
 
@@ -164,7 +165,7 @@ def _overview(manifest, facts: ReleaseFacts):
         high_risk_customers=facts.high_risk_customers,
         test_churned=values["positives"],
         review_capacity=values["selected_k"],
-        captured_churners=facts.captured_churners,
+        captured_churners=next(p.captured for p in facts.review_curve if p.top_pct == 10),
         precision_at_10pct=values["precision_at_10pct"],
         limitations=manifest["limitations"],
         **{
@@ -225,7 +226,13 @@ def _model_status(manifest, selection, runs):
     )
 
 
-def _quality_summary(manifest, result: Overview, cohort_page: CohortPage, status: ModelStatus):
+def _quality_summary(
+    manifest,
+    result: Overview,
+    cohort_page: CohortPage,
+    status: ModelStatus,
+    curve: list[ReviewPoint],
+):
     source = manifest["source"]
     quality = source.get("quality", {})
     events = source.get("events")
@@ -255,6 +262,7 @@ def _quality_summary(manifest, result: Overview, cohort_page: CohortPage, status
         test_average_precision=result.average_precision,
         baseline_average_precision=result.baseline_average_precision,
         test_brier=result.brier,
+        review_curve=curve,
         review_capacity=result.review_capacity,
         captured_churners=result.captured_churners,
         precision_at_10pct=result.precision_at_10pct,

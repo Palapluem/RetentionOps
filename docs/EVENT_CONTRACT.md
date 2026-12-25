@@ -73,7 +73,17 @@ customer detail with actual feature values, cohort summaries and model/data/job 
 Every view carries model/source/cutoff lineage. Cohort observed churn uses mature eligible
 rows as its denominator; predicted risk belongs only to the scored test cohort.
 
-The Next.js product has Overview, Risk explorer, Cohorts, and Data & model views. Errors,
+System reports `quality_summary.review_curve` as cumulative counts over the scored cohort.
+For a requested `top_pct` in 5, 10, …, 100, take the first `ceil(n × top_pct / 100)` rows by
+descending probability, breaking ties by ascending customer ID. Only then apply filters,
+count matches and paginate. The queue uses the same order and release as the curve. Both
+`risk` and `workspace` require `model_version` with `top_pct` (422 if missing or invalid).
+With or without a percentage, a version different from the active one returns 409. In
+contrast, customer detail can explicitly read a previously displayed verified release.
+Neither subscriber response includes the row's label. This synthetic display is not a
+privacy guarantee for small groups or an approved interface for real subscriber data.
+
+The Next.js product has System, Overview, Risk explorer, Cohorts, and Data & model views. Errors,
 loading, empty results and stale historical cutoffs are explicit. UI feature values describe
 observations; do not invent causal explanations, saved customers or proven campaign ROI.
 Job attempts remain readable even before the first publication, so an initial failed run can

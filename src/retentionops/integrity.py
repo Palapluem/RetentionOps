@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from itertools import islice
 from typing import Literal
 
 from .data import CUTOFFS, FEATURES, LABEL_HORIZON_DAYS, Snapshot, canonical_hash
@@ -120,20 +121,38 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
     return list(cohorts.values())
 
 
-def captured_churners(conn, manifest, metrics, churned: int) -> int:
-    """Both local generators emit stable customer order within each cutoff, including ties."""
-    k = (metrics["rows"] + 9) // 10
-    captured = conn.execute(
-        """SELECT SUM(json_extract(snapshot,'$.churn_30d')) FROM (
-               SELECT f.snapshot FROM predictions p JOIN feature_snapshots f
-               USING(model_version, customer_id, as_of_date)
-               WHERE p.model_version=? AND p.as_of_date=?
-               ORDER BY p.churn_probability DESC, p.customer_id LIMIT ?
-           )""",
-        (manifest["model_version"], manifest["score_cutoff"], k),
-    ).fetchone()[0]
+# The queue and the historical capture chart must break equal scores identically.
+SCORE_ORDER = "p.churn_probability DESC, p.customer_id"
+
+
+@dataclass(frozen=True)
+class ReviewPoint:
+    top_pct: int
+    reviewed: int
+    captured: int
+
+
+def review_curve(conn, manifest, metrics, churned: int) -> list[ReviewPoint]:
+    """Read the verified test cohort once. Only cumulative counts leave this function."""
+    rows = conn.execute(
+        "SELECT json_extract(f.snapshot,'$.churn_30d') FROM predictions p "
+        "JOIN feature_snapshots f USING(model_version, customer_id, as_of_date) "
+        f"WHERE p.model_version=? AND p.as_of_date=? ORDER BY {SCORE_ORDER}",
+        (manifest["model_version"], manifest["score_cutoff"]),
+    )
+    points = []
+    reviewed = captured = 0
+    for pct in range(5, 101, 5):
+        target = (metrics["rows"] * pct + 99) // 100
+        captured += sum(label for (label,) in islice(rows, target - reviewed))
+        reviewed = target
+        points.append(ReviewPoint(pct, reviewed, captured))
+
+    decile = next(point for point in points if point.top_pct == 10)
+    k, captured = decile.reviewed, decile.captured
     if (
-        metrics["selected_k"] != k
+        points[-1].captured != churned
+        or metrics["selected_k"] != k
         or not 0 < churned < metrics["rows"]
         or metrics["positives"] != churned
         or metrics["positive_rate"] != churned / metrics["rows"]
@@ -141,7 +160,7 @@ def captured_churners(conn, manifest, metrics, churned: int) -> int:
         or metrics["recall_at_10pct"] != captured / churned
     ):
         raise ValueError("Holdout outcomes or review counts disagree with the selected model")
-    return captured
+    return points
 
 
 def _verify_source(manifest: dict) -> None:
@@ -223,7 +242,7 @@ class ReleaseFacts:
     metrics: dict
     mean_predicted_risk: float
     high_risk_customers: int
-    captured_churners: int
+    review_curve: list[ReviewPoint]
 
 
 def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
@@ -251,5 +270,5 @@ def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
         metrics=metrics,
         mean_predicted_risk=mean_risk,
         high_risk_customers=high_risk,
-        captured_churners=captured_churners(conn, manifest, metrics, test.churned),
+        review_curve=review_curve(conn, manifest, metrics, test.churned),
     )

@@ -133,6 +133,42 @@
               ],
               "title": "Auto Renew"
             }
+          },
+          {
+            "name": "top_pct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "multipleOf": 5,
+                  "maximum": 100,
+                  "minimum": 5
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top Pct"
+            }
+          },
+          {
+            "name": "model_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            }
           }
         ],
         "responses": {
@@ -268,6 +304,42 @@
                 }
               ],
               "title": "Auto Renew"
+            }
+          },
+          {
+            "name": "top_pct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "multipleOf": 5,
+                  "maximum": 100,
+                  "minimum": 5
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top Pct"
+            }
+          },
+          {
+            "name": "model_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
             }
           }
         ],
@@ -757,6 +829,13 @@
             "minimum": 0.0,
             "title": "Test Brier"
           },
+          "review_curve": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPoint"
+            },
+            "type": "array",
+            "title": "Review Curve"
+          },
           "review_capacity": {
             "type": "integer",
             "title": "Review Capacity"
@@ -805,6 +884,7 @@
           "test_average_precision",
           "baseline_average_precision",
           "test_brier",
+          "review_curve",
           "review_capacity",
           "precision_at_10pct",
           "recall_at_10pct",
@@ -1414,6 +1494,30 @@
           "model_version"
         ],
         "title": "Ready"
+      },
+      "ReviewPoint": {
+        "properties": {
+          "top_pct": {
+            "type": "integer",
+            "title": "Top Pct"
+          },
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed"
+          },
+          "captured": {
+            "type": "integer",
+            "title": "Captured"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "top_pct",
+          "reviewed",
+          "captured"
+        ],
+        "title": "ReviewPoint"
       },
       "RiskItem": {
         "properties": {

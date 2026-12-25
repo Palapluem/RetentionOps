@@ -1,3 +1,4 @@
+import { Cpu } from "lucide-react";
 import { useState } from "react";
 import {
   createLocalInsight,
@@ -91,13 +92,13 @@ export function InsightPanel({
   return (
     <section className="local-insight" aria-labelledby="local-insight-heading">
       <div className="briefing-heading">
+        <Cpu size={18} aria-hidden="true" />
         <h2 id="local-insight-heading">Local AI review</h2>
-        <span className="badge neutral">Optional</span>
       </div>
       {result?.status === "ready" ? (
         <div className="insight-result" role="status">
           <p className="caption">
-            Advisory only · {result.model} · {timestamp(result.generated_at)}
+            Advisory only. {result.model}, {timestamp(result.generated_at)}
           </p>
           <ul>
             {result.observations?.map((observation) => (
@@ -111,7 +112,7 @@ export function InsightPanel({
           )}
           {result.score_cutoff && (
             <p className="caption">
-              Historical cutoff {shortDate(result.score_cutoff)} · Not a live performance estimate.
+              Cutoff {shortDate(result.score_cutoff)}. Historical results only.
             </p>
           )}
         </div>
@@ -120,7 +121,7 @@ export function InsightPanel({
           {state.kind === "idle" && (
             <p>
               {quality
-                ? "Ask Ollama to highlight up to two findings from this release. Only synthetic totals and metrics go to the local model."
+                ? "Ask Ollama to flag one or two findings. Only synthetic totals and metrics go to the local model."
                 : "A verified publication is required to generate an insight."}
             </p>
           )}
@@ -141,7 +142,7 @@ export function InsightPanel({
           <div className="briefing-actions">
             <button
               type="button"
-              className="button primary"
+              className="button secondary"
               onClick={state.kind === "stale" ? refresh : requestInsight}
               disabled={!quality || state.kind === "loading"}
             >

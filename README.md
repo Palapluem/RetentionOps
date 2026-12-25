@@ -13,16 +13,23 @@ Synthetic JSONL → staged validation → immutable source release
   → typed FastAPI workspace → same-origin Next.js proxy → analyst workspace
 ```
 
-The product opens on the System dashboard, with publication readiness, model-artifact
-checksum state, source/label provenance and actual pipeline attempts. It shows local SQLite
-serving, cloud as not connected and authentication as not configured. Expand Source & artifact
-evidence for source/event release IDs and dataset/model checksums. Retention views expose
-the selected model's metrics, family/configuration, historical scores and mature cohort
-denominators. Risk filters and pagination survive refresh and shared links through the URL.
+On **Retention review**, choose how many subscribers to review. The chart compares the
+share of historical churners found by the ranking with the average expected from random
+selection. Open that exact group, filter it and step through the observed inputs for each
+subscriber. If the active model changes, an old queue link asks you to choose a new group.
+The fixed test evaluation and published scores do not change when you move the slider.
+
+[Desktop review](docs/evidence/rop-020-review.png) · [Mobile review](docs/evidence/rop-020-mobile.png) ·
+[Ranked queue](docs/evidence/rop-020-queue.png) · [Verification and limits](docs/evidence/ROP-020_2026-12-25.md)
+
+System also reports publication checks, model-artifact integrity, source and label provenance,
+and actual pipeline attempts. Select the release link or expand **Source & artifact evidence**
+to inspect the identifiers and checksums. Serving uses local SQLite. Cloud and production
+authentication are not configured.
 
 | Web route | View |
 |---|---|
-| `/` or `/system` | System dashboard |
+| `/` or `/system` | System: retention review, release evidence and attempts |
 | `/overview` | Retention Overview |
 | `/risk` | Risk explorer and model-pinned customer details |
 | `/cohorts` | Cohort analytics |
@@ -187,7 +194,8 @@ error/retry, loading, proxy bounds, desktop/mobile accessibility and keyboard sc
 verification, and record observed results in `docs/evidence/`. CI includes the complete
 Compose web → API → published event-data path without cloud credentials. Its container job
 is configured to check empty startup and failed-intake history with `/ready` at 503 before
-running a successful pipeline and requiring `/ready` at 200.
+running a successful pipeline and requiring `/ready` at 200. It also checks that a queue
+link fails after a model change and returns the same first page after a verified restore.
 OpenAPI/TypeScript schemas are generated and checked for drift; unsupported schema
 constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest cover Python.
 

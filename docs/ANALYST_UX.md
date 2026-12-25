@@ -1,80 +1,76 @@
-# Analyst workspace design and acceptance
+# Analyst workspace: from capacity to a review queue
 
-Primary job: select subscribers for review, understand their observed activity/payment/plan
-context, compare mature cohorts, and decide whether the published model/data is trustworthy.
-The System entry view adds the operator's job: inspect publication readiness, source truth,
-artifact integrity and pipeline attempts before using the retention views.
+Start with a constraint: **how many subscribers can the team review?** The chart shows how
+many historical churners fall within that many high scores. The action beside it opens the
+same group. Neither the ranking nor the simulated outcomes measure the effect of contacting
+anyone. [Rendered views and release-switch drill](evidence/ROP-020_2026-12-25.md).
 
-## Design pass and review
+## Five views, one investigation
 
-Tokens: paper `#f4f7fb`, white `#ffffff`, ink `#16334b`, muted slate `#52687c`,
-teal `#087566`, and amber `#805500`. Use Avenir Next/system sans and tabular numerals.
-Keep the existing RetentionOps identity; make risk review the main working surface.
+| View | What to do | What to check |
+|---|---|---|
+| System `/` or `/system` | Set review capacity, then open the queue | Cutoff, historical recall and precision, expected random capture, eligible and churned counts. Follow the release link to checksums and pipeline history. |
+| Overview `/overview` | Compare the top 10% with the whole scored cohort | A risk band is a probability range. It need not contain the same people as a ranked percentage. The five highest scores open individual reviews. |
+| Risk explorer `/risk` | Search, filter, page and step between subscribers | The group size stays fixed. The match count changes. Compare observed activity, payments, plan and availability dates, not invented explanations. |
+| Cohorts `/cohorts` | Select a cutoff to compare it with the previous mature cohort | The selected bar and table row move together. The change is in percentage points, computed from unrounded rates. Each cutoff has its own denominator. |
+| Data & model `/status` | Trace the source and selected model | Inspect the feature origin, watermark, validation evidence, source identifiers and recorded attempts. |
 
-```
-Navigation | Context / historical-data provenance / refresh
-           | System: publication + source truth + artifact checksum + actual attempts
-           | Overview: portfolio numbers + cohort history + review queue
-           | Risk: filters + paginated table + customer detail dialog
-           | Cohorts: selectable observed rates + explicit eligible denominator
-           | Data & model: source/model lineage + actual job attempts
-```
+## Why the screen changed
 
-Brief review: avoid a wall of identical KPI cards and decorative charts. Use a compact
-metric strip, a quiet cohort plot, and a wide table with observed feature values. Retention
-views use one consistent workspace response; System uses its independent status response.
-A detail dialog shows inputs, never fabricated causal reasons. Risk band policy is explicit:
-high >=40%, watch >=20%, lower
-<20%; these are triage thresholds, not proven intervention effectiveness.
+The earlier [System entry](evidence/rop-019-review.png) prioritized release metadata. A reader
+could see recall, but could not open the group behind it. The [new entry](evidence/rop-020-review.png)
+keeps the cutoff and verification result above the chart. Problems appear before the chart.
+The normal case leaves more space for the ranking, the cohort table and one primary action.
 
-## Interaction and evidence
+- [Linear's interface redesign](https://linear.app/now/how-we-redesigned-the-linear-ui) informed
+  the compact navigation and quieter header. The five destinations remain visible on a phone.
+- [Tableau's dashboard guidance](https://help.tableau.com/current/pro/desktop/en-us/dashboards_best_practices.htm)
+  informed the placement of the main comparison and its action together, ahead of diagnostics.
+- [Datawrapper on color](https://www.datawrapper.de/blog/10-ways-to-use-fewer-colors-in-your-data-visualizations)
+  informed the solid blue ranking and dashed gray reference. Text and line style distinguish
+  them without relying on color. Neither curve is a projected retention gain.
+- [Carbon's data tables](https://carbondesignsystem.com/components/data-table/usage/) and
+  [GOV.UK's table patterns](https://design-system.service.gov.uk/components/table/) informed
+  the filter placement, row headers and numeric alignment. Public Sans uses tabular figures.
+  On phones, observed inputs sit under each subscriber ID. Wide cohort tables keep the date
+  visible as the user scrolls to the right. Focus the table and use the arrow keys.
 
-Search by synthetic subscriber ID; filter band/auto-renew; apply/clear filters and paginate.
-Risk search, filters and page offset live in the URL so reload, shared links and browser
-history preserve the review state. Applying filters resets pagination.
-Open a customer from a keyboard-accessible button, inspect feature dates, close by button
-or Escape. Cohort buttons expose selected date and mature eligible/churned counts.
-Views show loading, API failure/retry and no matches; requests abort when replaced.
-Customer details pin the displayed model version.
+The app bundles Public Sans and Lucide locally. The standalone build includes their notices
+under `/licenses/public-sans.txt` and `/licenses/lucide.txt`. No external font, chart,
+analytics or hosted inference service is required.
 
-The root `/` and `/system` open System; `/overview` opens Retention Overview, with `/risk`,
-`/cohorts` and `/status` retaining their named views. System displays `ready`, `empty` or
-`unavailable` publication state, plus a separate model checksum result. Attempts remain
-visible before the first successful release and during a verification failure when
-history is readable. A failed attempt with a verified active release keeps the existing
-metrics and shows the failure separately. Source truth labels
-both snapshot and event outcomes as simulated; cloud is not connected and authentication
-is not configured. No utilization, latency, uptime or cloud resource values are invented.
-Data & model shows the selected model family, candidate/configuration and validation AP.
-Source & artifact evidence expands to show actual source/event release IDs and dataset/model
-checksums. The attempt table covers source generation/intake and model runs; Output rows
-counts event revisions for source stages and scored customers for model stages. A successful
-source attempt leaves model publication unchanged. Liveness-based service startup keeps
-empty or first-failed System state accessible before score readiness is available.
-An attempt recorded as running is shown as the last recorded state, not as proof that the
-process is still alive; interrupted attempts that Python catches report their error type.
+## Interaction contract
 
-Next.js proxies allowlisted reads and one same-origin insight action to a fixed backend;
-FastAPI validates inputs and response models. Types are generated from exported OpenAPI.
-No secrets/backend credentials enter browser bundles, no write actions or arbitrary URL
-proxying, and no external fonts/charts/analytics. Local and Compose ports bind to loopback.
-Verify responsive layout, contrast/keyboard flow and real API integration before accepting.
+- Use the slider or arrow keys to set 5–100% in five-point steps. Home and End select the
+  limits. The URL stores the choice as `depth`; changing it does not fetch more data or run
+  inference. Reloading the chart uses the then-active release. Its **review link**, in contrast,
+  records both `top_pct` and the full `model_version`.
+- The plotted x-coordinate and random reference use actual reviewed rows / test rows after
+  rounding up. Recall divides captured churners by all churners. Precision divides the same
+  count by reviewed rows. The fixed 10% evaluation below the chart does not change.
+- Applying filters starts on page one. Clear removes filters without leaving the queue.
+  Show all subscribers drops the size limit but retains the release check. The main Risk
+  navigation link opens the current unrestricted ranking. High means ≥40%, watch 20% to
+  below 40%, lower below 20%. These are triage bands, not campaign thresholds.
+- Page changes move focus to the first new subscriber. Enter opens the review. Previous and
+  Next stay on the displayed page; Escape returns focus to the last selected subscriber.
+  The browser cancels superseded requests and checks the returned ID, release, source,
+  cutoff and probability. Individual outcomes are absent from the list and detail contracts.
+- A stale queue must show a recovery link and no scores. A detail already opened from a
+  verified ranking can continue to read **that version** after a switch. See the
+  [operator procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
 
-The System view also shows active-release data-quality and selected-model health: source and
-feature counts, source-watermark state, eligible/excluded opportunities, mature cohort
-denominators and holdout metrics. Snapshot sources explicitly show that no event completeness
-watermark was declared. Both System and Overview show the captured churners and
-denominators behind top-10% recall and precision. The optional local AI action builds a
-minimal aggregate-only request for a private Ollama runtime. Ollama can only
-select approved observation/next-step IDs, and the API renders their values from the active
-release. If the response belongs to a different model, source or cutoff from the one
-on screen, the page hides the observations and offers to refresh. Analysts can continue
-using the dashboard during inference or when the runtime is unavailable.
+## Evidence and exceptions
 
-System places the review next to the last checked release. Its link moves keyboard focus to
-the cohort table, source coverage or average precision comparison without fetching a new
-release. The comparison labels validation, frozen test and test prior separately on a 0–1
-scale. Missing validation evidence displays as `N/A` and cannot trigger a comparison prompt.
-On small screens the five navigation links wrap into two rows. Check the navigation width
-separately from the document width: the page can fit while the last two links are clipped.
-See [desktop, mobile and stale-result screenshots](evidence/ROP-019_2026-12-25.md).
+System uses its own read so it can show a failed first attempt without any active model.
+An invalid publication hides the metrics. A later failed attempt does not suppress a valid
+prior release. A missing model file is a separate warning: stored scores can remain readable
+when the model is not eligible for restore. `running` is a recorded state, not a heartbeat.
+Source attempts count event revisions; model attempts count scored subscribers. Cloud and
+authentication remain unconfigured. Snapshot runs have no event watermark.
+
+**Generate insight** is optional. Ollama receives allowlisted synthetic aggregates, not the
+curve, the chosen capacity, or subscriber records. The API constructs the observations from
+approved IDs. The browser checks release identity and moves focus to existing evidence for
+cohorts, source coverage or average precision. Missing validation evidence is `N/A`.
+The dashboard remains usable during inference and on failure. [Native AI drill](evidence/ROP-019_2026-12-25.md).

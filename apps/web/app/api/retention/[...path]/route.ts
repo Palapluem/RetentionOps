@@ -9,7 +9,15 @@ const resources = new Set([
   "jobs",
   "system-status",
 ]);
-const queries = new Set(["limit", "offset", "search", "band", "auto_renew", "model_version"]);
+const queries = new Set([
+  "limit",
+  "offset",
+  "search",
+  "band",
+  "auto_renew",
+  "model_version",
+  "top_pct",
+]);
 const insightHosts = new Set([
   "127.0.0.1:3000",
   "localhost:3000",

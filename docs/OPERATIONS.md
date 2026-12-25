@@ -43,6 +43,24 @@ reconciled against their recorded combined total. Older score-only releases need
 rebuilt in a separate root to use the current workspace. Each read scans the selected
 release's materialized features; this fits the local demo scale.
 
+### Inspect a review link after a release change
+
+1. Open `/?depth=20` and record the cutoff and model version under **Active release**.
+   Open the review queue. Its URL includes `top_pct=20` and `model_version`. Filters narrow
+   that fixed set; clearing them does not refill the queue from lower-ranked scores.
+2. If a different publication becomes active, a subscriber opened from the displayed page
+   still requests its original model. A fresh queue read through `/api/v1/workspace` or
+   `/api/v1/risk` returns **409** for the old version. A missing version with `top_pct` or
+   an unsupported step returns **422**. A publication that cannot be verified returns **503**.
+3. Use **Return to retention review**, check the new cutoff and version, then select the
+   desired capacity. Do not strip the version from a shared link to bypass the check. A
+   stale link alone is not a reason to roll back. For a planned drill, follow the
+   [restore procedure](#local-rollback--replay) and recheck the original queue order.
+
+The curve requires a ranked scan of the scored test cohort in the same read snapshot as
+publication verification. The UI receives 20 counts, not an unbounded score list. See the
+[local timings and limits](evidence/ROP-020_2026-12-25.md).
+
 ### Ingest and replay an event source
 
 The local intake is synthetic-only. Generate a sample source or provide a file already
@@ -202,7 +220,8 @@ rows`; it is not a measured campaign conversion rate. The holdout is synthetic a
 
 Only **Generate insight** requests inference. The Next.js proxy checks the exact origin
 and approved loopback host on port 3000 or 3100. It discards caller input and sends a fixed
-action header to the API. The API constructs the prompt from approved aggregates and calls
+action header to the API. The review curve, slider position, filters and individual rows are
+not part of the prompt. The API constructs it from approved aggregates and calls
 `http://127.0.0.1:11434/api/chat` without environment proxies. Neither POST follows redirects.
 Each API process admits one inference at a time, with at least 10 seconds between starts.
 Compose leaves the host model disconnected. Use the native setup for local inference.

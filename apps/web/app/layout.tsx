@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/public-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,7 +10,10 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <noscript>Enable JavaScript to inspect the local synthetic publication.</noscript>
+        {children}
+      </body>
     </html>
   );
 }

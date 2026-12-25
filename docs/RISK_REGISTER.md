@@ -10,6 +10,8 @@
 | Training dependency advisory | [CVE-2026-92786](https://github.com/advisories/GHSA-fhjh-xqqj-cjf5) affects LightGBM 4.7.0; no patched release listed on Dec 25 | Never accept model files or request feature contributions. The API image excludes training libraries. Keep the full audit blocking and retest a patched lock under [#27](https://github.com/Palapluem/RetentionOps/issues/27). |
 | Duplicate replay/source correction | Content-addressed raw and versioned model identity implemented | Preserve previous versions; validate correction lineage before cloud ingestion |
 | Public exposure/PII | Local loopback demo and fixed synthetic schema | Access-controlled production API; no external raw data/public IDs |
+| Wrong review group after filtering or restore | A filtered ranking can silently draw new subscribers from below the cutoff. A saved queue can outlive its model. | Fix membership before filters, check the expected active model and stop on 409. Explicitly pinned details are historical. [Drill](evidence/ROP-020_2026-12-25.md) |
+| Inferring outcomes from small groups | Differences between cumulative counts can reveal outcomes for small groups. Omitting the row label is not anonymization. | Synthetic-only. Require a separate privacy and disclosure review before any real-data use. Do not send the curve to Ollama. |
 | Cost growth | No cloud resources created | Budget alerts, query bounds, instance/job limits and reviewed cleanup plan |
 | Repo governance | Admin permission verified; main initially unprotected | PR/CI workflow first; human review and branch-rule/board follow-up |
 | Local scale | In-memory CSV and single writer | Introduce Polars/PyArrow/warehouse jobs at measured need; no throughput claims |

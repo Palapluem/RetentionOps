@@ -37,7 +37,7 @@ test("home shows the actual local system release and source boundary", async ({
   expect(actual.quality_summary.reconciliation_status).toBe("verified");
   expect(actual.quality_summary.scored_rows).toBe(actual.scored_customers);
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "System dashboard", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Retention review", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "The active release is serving" })).toBeVisible();
   await expect(
     page.getByRole("list", { name: "Local pipeline stages" }).getByRole("listitem"),

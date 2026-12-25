@@ -46,6 +46,13 @@ not trapezoidal PR area. Temporal ordering follows the principle described in th
 [time-series validation reference](https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html);
 we split explicit calendar cohorts instead of applying row-wise TimeSeriesSplit.
 
+The capacity chart is a descriptive view of the same frozen ranking, not a threshold
+optimizer. At each 5% step it counts mature churners in the rounded-up prefix. The expected
+recall under uniform random selection is `reviewed / test rows`, using the actual integer
+size. It does not require rerunning the model or sampling a new baseline. The 10% point must
+agree with the stored top-k evaluation; the 100% point must include all test positives.
+Do not use these points to tune a model, promise campaign impact or select a live policy.
+
 Model identity hashes dataset, implementation source, feature schema, all candidate and
 selected configurations, Python and relevant package versions (including LightGBM), seed and
 freeze date. The immutable manifest records each validation candidate/AP, the selected family
