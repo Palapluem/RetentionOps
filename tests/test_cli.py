@@ -177,3 +177,65 @@ def test_failed_intake_keeps_the_prior_model_and_scores(publication, monkeypatch
     assert client.get("/api/v1/risk?limit=5").json() == before
     with read_connection(root) as conn:
         assert active_manifest(conn) == manifest
+
+
+def test_publish_gcp_requires_explicit_target_and_byte_bounds(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["retentionops", "publish-gcp", "--source-release", "demo"],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main()
+
+    assert error.value.code == 2
+    error_output = capsys.readouterr().err
+    assert "--bucket" in error_output
+    assert "--max-upload-bytes" in error_output
+
+
+def test_publish_gcp_failure_warns_to_reconcile_before_retry(monkeypatch, capsys, tmp_path):
+    import retentionops.cloud as cloud_module
+
+    monkeypatch.setattr(
+        cloud_module,
+        "create_google_clients",
+        lambda destination: (object(), object(), object()),
+    )
+
+    def fail_publish(*args, **kwargs):
+        raise RuntimeError("simulated ambiguous load")
+
+    monkeypatch.setattr(cloud_module, "publish_event_release_to_gcp", fail_publish)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "retentionops",
+            "publish-gcp",
+            "--root",
+            str(tmp_path),
+            "--source-release",
+            "demo-release",
+            "--bucket",
+            "retentionops-demo",
+            "--table",
+            "retention-demo-123456.analytics.bronze_events",
+            "--location",
+            "asia-southeast1",
+            "--max-upload-bytes",
+            "50000000",
+            "--max-query-bytes",
+            "50000000",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main()
+
+    assert error.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "may be partial" in captured.err
+    assert "before retrying" in captured.err

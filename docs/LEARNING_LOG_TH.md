@@ -80,6 +80,43 @@ constant-prior baseline ทำนายทุกคนด้วยอัตร�
 คะแนน synthetic ไปอ้างผลลูกค้าจริง ลูกค้าซ้ำข้ามเดือนได้ จึงไม่ใช่การทดสอบลูกค้าใหม่
 เมื่อขยายระบบให้ฝึกเป็น Cloud Run Job และใช้ validation เลือก candidate ก่อนเปิด test
 
+## Day 2: ขอบเขต GCS และ BigQuery แบบไม่สร้างทรัพยากร — 4 พฤศจิกายน 2026
+
+เพิ่ม `cloud.py` และคำสั่ง `retentionops publish-gcp` เพื่อย้าย release ที่ผ่าน local
+contract ไปยัง GCS และ BigQuery ได้อย่างชัดเจน การทำเป็นคำสั่งแยกทำให้ `events`, training
+และ API ยังรันได้โดยไม่ต้องติดตั้ง Google SDK หรือใช้ credentials คำสั่ง cloud ต้องระบุ
+bucket/table/location และขีดจำกัด byte เอง อีกทั้งยืนยันว่า bucket/table มีอยู่แล้ว จึงไม่
+สร้างทรัพยากร, เปลี่ยน IAM หรือเปิด billing อัตโนมัติ
+
+GCS รับ `events.jsonl` ตาม byte เดิม, `manifest.json` และไฟล์ bronze แยกต่างหากที่เติม
+source release ID, raw SHA-256, watermark และ hash ต่อ event การเขียนแต่ละ object ใช้
+`if_generation_match=0`; ถ้ามี object เดิมจะอ่าน metadata และเนื้อหากลับมาตรวจ checksum
+ก่อนใช้ generation เดิมได้ Bucket ต้องเปิด Object Versioning, uniform bucket-level access,
+Public Access Prevention และอยู่ location เดียวกับ BigQuery การดาวน์โหลด object ตอนตรวจ
+replay ช่วยยืนยัน bytes จริง แต่ทำให้มี network read เพิ่ม จึงจำกัดขนาดรวมด้วย
+`--max-upload-bytes`
+
+BigQuery ปลายทางต้องเป็น native table ที่ partition ด้วย `complete_through` และ cluster
+ด้วย `source_release_id,event_id` ตัวโหลดส่ง schema ชัดเจน พร้อม `CREATE_NEVER` และ
+`WRITE_APPEND` จะอ่านผล query ของ release กลับมาเทียบ typed fields, event-revision keys,
+event hashes และ lineage ทีละแถวกับ source ที่ตรวจสอบแล้ว ทั้งก่อนตัดสิน replay และหลังเขียน
+ใช้ job ID ที่ผูก release, destination และ GCS URI เพื่อไม่ให้การ
+ส่ง request ซ้ำ append ซ้ำ ถ้า job ล้มเหลวชัดเจนจะลองได้ไม่เกินสาม job ID ที่คาดเดาได้
+แต่ถ้าสถานะไม่แน่ชัดจะหยุดให้ตรวจสอบก่อน แต่ละ query ถูกจำกัดด้วย
+`--max-query-bytes`
+
+ทดสอบด้วย `pytest tests/test_cloud.py` ซึ่งใช้ fake GCS/BigQuery clients ครอบคลุม upload
+ใหม่และ replay, byte/metadata conflict, bucket security, table contract, create-never,
+row/field reconciliation, job ID conflict และ retry หลังยืนยัน failure Tests พิสูจน์ protocol
+ใน process เท่านั้น ไม่ได้พิสูจน์ credentials, IAM, region จริง, quota, cloud billing หรือ
+การเชื่อมต่อ GCP; ยังไม่มี account จึงยังไม่ได้รันคำสั่ง `publish-gcp`
+
+เมื่อเตรียมใช้จริง ให้ตรวจ budget/rights/region/cleanup ตาม issue #2 ก่อน แล้วติดตั้ง
+`requirements-cloud.lock`, ตั้ง ADC และสร้าง bucket/dataset/table ด้วยขั้นตอนที่เจ้าของ
+อนุมัติ รายละเอียด schema, SQL template, คำสั่ง, recovery และข้อจำกัดอยู่ใน
+`docs/CLOUD_INGESTION.md` หากขนาดข้อมูลโตขึ้น ควรวัดขนาดอัปโหลดและผล query จริงก่อน
+ปรับ cap หรือเพิ่ม staging/job orchestration; ห้ามขยายสิทธิ์หรือสร้างทรัพยากรจากโค้ดนี้เอง
+
 ## การทำซ้ำและ model version — `src/retentionops/pipeline.py`
 
 เวอร์ชันไม่ได้ขึ้นกับข้อมูลอย่างเดียว แต่รวม code, feature schema, config, Python,
@@ -385,3 +422,32 @@ System และ Overview แสดงจำนวนที่จับได้
 ยังให้บริการได้ ข้อมูลสองส่วนนี้ตอบคนละคำถาม: `/ready` ตรวจรุ่นคะแนน ส่วนประวัติงานบอกว่า
 มีบันทึกอะไรอยู่ ถ้าจะสั่งรันใหม่ต้องตรวจโปรเซสก่อน เพราะเวลาเริ่มเพียงอย่างเดียวบอกไม่ได้ว่า
 โปรเซสยังทำงานอยู่หรือหยุดไปแล้ว ดู[ผลทดสอบ](evidence/ROP-021_2026-12-25.md)
+
+## 2026-12-25 — รวม GCS/BigQuery adapter เข้ากับ release ปัจจุบัน (ROP-022)
+
+นำ adapter ที่ทดสอบด้วย fake clients มารวมกับ branch หลัง ROP-021 ใน worktree แยก มี conflict
+ใน CLI, test และเอกสารหลายไฟล์ จึงรวมโดยคง `releases`/`restore-release`, event pipeline,
+การรักษา active release เมื่อ local run ล้มเหลว และการนับ unfinished attempts ไว้ คำสั่ง
+`publish-gcp` โหลดโค้ด cloud แบบ explicit เท่านั้น; Google SDK อยู่ใน hash lock แยกและไม่เป็น
+dependency ของ local runtime
+
+การตรวจ integration พบว่าคิวรี reconciliation กรอง `source_release_id` แต่ยังไม่ระบุ partition
+`complete_through` ของตาราง จึงเพิ่ม DATE parameter ให้ตรงกับ source manifest พร้อมคง
+`maximum_bytes_billed` และทดสอบ location, parameter และ cap ด้วย fake client นอกจากนี้ error
+จาก cloud command แจ้งให้ตรวจ object/job state ก่อน retry เพราะ GCS อาจเขียนสำเร็จก่อน
+BigQuery ล้มเหลว; ไม่แสดงข้อความว่าผล cloud ไม่มีบางส่วน
+
+ผลตรวจ local: 271 Pytest ผ่าน, Ruff check/format ผ่าน, CLI smoke กับ root ชั่วคราวผ่าน,
+contract generation ไม่ทำให้ไฟล์เปลี่ยน, browser suite 49 ผ่าน, production build/typecheck/lint
+ผ่าน และ npm audit ไม่พบช่องโหว่ ส่วน `pip-audit` ของ cloud lock ไม่พบช่องโหว่ แต่ lock หลักยัง
+ติด `lightgbm 4.7.0 / CVE-2026-92786` จึงไม่ยกเว้น gate นี้ ทดสอบอีก environment ที่ติดตั้ง
+เฉพาะ default lock พบว่า CLI import ได้โดยไม่มี `google` package; 270 tests ผ่านและ test ที่ต้อง
+ใช้ SDK ถูก skip 1 รายการตามที่ตั้งใจ
+
+เครื่อง local ไม่มี Docker daemon จึงไม่ได้รัน container เอง แต่ GitHub Actions run `51769636458`
+ผ่านทั้ง browser และ container jobs รวม failure-intake/restore checks ส่วน Python job ผ่าน smoke
+และ contract แล้วหยุดที่ full `pip-audit` ซึ่งยังพบ `lightgbm 4.7.0 / CVE-2026-92786`; cloud-lock
+audit ใน CI จึงยังไม่ถูกรัน (ตรวจแยกในเครื่องแล้วผ่าน) ไม่ได้ใช้ ADC หรือเรียก GCP; tests ใช้
+fake clients เท่านั้น จึงไม่ใช่หลักฐาน IAM, region, cost หรือ integration จริง ทดสอบซ้ำจาก clean
+worktree ที่ commit `1de0f15` ผ่าน local smoke, contract, cloud-lock audit, frontend build และ
+browser 49 tests รายละเอียดอยู่ใน [ROP-022 evidence](evidence/ROP-022_2026-12-25.md)

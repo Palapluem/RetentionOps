@@ -24,6 +24,7 @@ def main() -> None:
             "run-events",
             "releases",
             "restore-release",
+            "publish-gcp",
         ],
     )
     parser.add_argument("--root", type=Path, default=Path("."))
@@ -37,6 +38,13 @@ def main() -> None:
     parser.add_argument("--source-release", help="Previously ingested event release ID")
     parser.add_argument("--model-version", help="Exact verified model version to restore")
     parser.add_argument("--expected-active", help="Current model version from releases")
+    parser.add_argument("--bucket", help="Existing private GCS bucket")
+    parser.add_argument("--table", help="Existing BigQuery project.dataset.table target")
+    parser.add_argument("--location", help="Explicit co-located GCS and BigQuery location")
+    parser.add_argument("--max-upload-bytes", type=int, help="Maximum total bytes uploaded to GCS")
+    parser.add_argument(
+        "--max-query-bytes", type=int, help="Maximum bytes billed per reconciliation query"
+    )
     args = parser.parse_args()
     root = args.root.resolve()
     if args.command != "restore-release" and (args.model_version or args.expected_active):
@@ -48,6 +56,35 @@ def main() -> None:
             if not args.model_version or not args.expected_active:
                 parser.error("restore-release requires --model-version and --expected-active")
             result = restore_release(root, args.model_version, args.expected_active)
+        elif args.command == "publish-gcp":
+            required = {
+                "--source-release": args.source_release,
+                "--bucket": args.bucket,
+                "--table": args.table,
+                "--location": args.location,
+                "--max-upload-bytes": args.max_upload_bytes,
+                "--max-query-bytes": args.max_query_bytes,
+            }
+            missing = [name for name, value in required.items() if value is None]
+            if missing:
+                parser.error(f"publish-gcp requires {', '.join(missing)}")
+            if args.max_upload_bytes < 1 or args.max_query_bytes < 1:
+                parser.error("publish-gcp byte limits must be positive integers")
+            from .cloud import create_google_clients, publish_event_release_to_gcp
+
+            storage_client, bigquery_client, bigquery = create_google_clients(args.table)
+            result = publish_event_release_to_gcp(
+                root,
+                args.source_release,
+                storage_client=storage_client,
+                bigquery_client=bigquery_client,
+                bigquery=bigquery,
+                bucket_name=args.bucket,
+                destination=args.table,
+                location=args.location,
+                max_upload_bytes=args.max_upload_bytes,
+                max_query_bytes=args.max_query_bytes,
+            )
         elif args.command == "generate-events":
             if args.output is None:
                 parser.error("generate-events requires --output")
@@ -88,8 +125,22 @@ def main() -> None:
 
             run = run_event_pipeline if args.command == "events" else run_pipeline
             result = run(root, args.customers, args.seed, args.as_of)
-    except (ValueError, OSError, sqlite3.Error) as exc:
-        parser.exit(1, f"Pipeline failed; active publication unchanged: {exc}\n")
+    except (ValueError, OSError, sqlite3.Error, RuntimeError) as exc:
+        if args.command == "publish-gcp":
+            parser.exit(
+                1,
+                "Cloud publication may be partial; inspect GCS objects and BigQuery job state "
+                f"before retrying: {exc}\n",
+            )
+        parser.exit(1, f"RetentionOps command failed; active publication unchanged: {exc}\n")
+    except Exception as exc:
+        if args.command != "publish-gcp":
+            raise
+        parser.exit(
+            1,
+            "Cloud publication outcome may be partial; reconcile GCS objects and BigQuery jobs "
+            f"before retrying: {exc}\n",
+        )
     print(json.dumps(result, indent=2))
 
 

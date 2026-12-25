@@ -21,6 +21,7 @@ evidence, branch and PR before implementation.
 - [Recheck local AI reviews and link to release evidence](https://github.com/Palapluem/RetentionOps/issues/29) — ROP-019; [native Qwen3 test, release switch and mobile checks](evidence/ROP-019_2026-12-25.md).
 - [Redesign the workspace around review capacity](https://github.com/Palapluem/RetentionOps/issues/31) — ROP-020; [ranked cohort, keyboard review and restore drill](evidence/ROP-020_2026-12-25.md). Owner UX acceptance and human review remain open.
 - [Keep unfinished attempts visible beyond the latest ten](https://github.com/Palapluem/RetentionOps/issues/33) — ROP-021; [abrupt stop followed by ten successful source stages](evidence/ROP-021_2026-12-25.md). No automatic stale-run resolution.
+- [Integrate optional GCS/BigQuery adapters with current release and recovery behavior](https://github.com/Palapluem/RetentionOps/issues/35) — ROP-022; synthetic-only, fake-client verification, cloud SDKs remain optional, and no real cloud readiness is claimed.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage
@@ -39,7 +40,7 @@ Cloud readiness remains tracked in
 | Planned period | Next deliverable | Dependency / acceptance |
 |---|---|---|
 | Nov 4 foundation | Review Day 1 PR, establish governance and source rights gate | Local evidence + CI; confirm branch rules/board support; record approved data rights |
-| Nov 5 data platform | Local event-source intake is implemented; GCS versioned intake and BigQuery bronze remain | Cloud project, source rights, budget and IAM approval; source hashes/counts; idempotent replay |
+| Nov 5 data platform | Local event intake and optional GCS/BigQuery adapter code; fake-client tests only | Real GCP project, source rights, budget/IAM approval; real object/job evidence, reconciliation and cost checks remain |
 | Nov 6 features | Subscription events, normalization, PIT feature snapshots | Actual source contract; independent event/correction cutoff fixtures |
 | Nov 9 ML | [ROP-011](https://github.com/Palapluem/RetentionOps/issues/14): bounded LightGBM comparison, immutable local experiment manifest and selected-model batch scoring | Validation-only selection, artifact provenance, SQLite model/cutoff/customer unique keys; Cloud Run and BigQuery batch scoring remain gated by ROP-002 |
 | Nov 10 backend | Integrate the selected-model workspace API; prepare governed cloud reads | Consistent model/source identity and bounded queries; cloud identity, auth denial and query-cost bounds remain gated |

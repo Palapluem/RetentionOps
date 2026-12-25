@@ -14,7 +14,8 @@
 | Interruption | Confirm a killed test child leaves a recorded start, then roll it out of the latest ten without losing the count, mutating storage or changing the active scores. [ROP-021 drill](evidence/ROP-021_2026-12-25.md) |
 | Engineering | Ruff, pinned hashed install, dependency audit, tracked-file hygiene, HTTP smoke, clean checkout |
 | Containers | Empty API/web startup → failed intake still visible → synthetic pipeline → shared-volume readiness; CI records actual result |
-| Cloud (planned) | Real job IDs, warehouse reconciliation, auth denial, query budget and rollback evidence |
+| Cloud adapter | Fake-client tests cover create-only GCS uploads, hashes/generations, replay, schema, load-job retry/conflict, exact row/hash/key/lineage reconciliation, partition-pruned queries and byte limits |
+| Real cloud | Object generations/job IDs, IAM denial, location compatibility, cost, warehouse reconciliation and recovery; not executed |
 
 Run `bash scripts/local_smoke.sh` in the project venv. Set `RETENTIONOPS_ROOT` to a temporary
 directory to isolate the generated snapshot and event outputs. The default is the working
@@ -58,3 +59,6 @@ model/source/cutoff, bounded observations and focus at the selected evidence. It
 real model response, not a particular choice of ID. The live suite disables traces and
 refuses to run under CI. Normal `test:e2e` runs without Ollama. See the [separate 650-row
 release-switch exercise](evidence/ROP-019_2026-12-25.md).
+The optional Google SDK packages use a separate hash lock. CI audits it, and fake-client tests
+require no credentials. They validate request construction and protocol handling only; they do
+not establish Google Cloud integration.

@@ -51,19 +51,25 @@ candidate, configuration and validation AP for Logistic Regression and LightGBM 
 
 Local constraints: the event adapter accepts only the synthetic event schema and IDs; it is
 not a real-data/KKBox source adapter. One pipeline writer per root; CSV intake materializes in
-memory; SQLite serves small demos; no cloud scheduler or GCS/BigQuery integration exists. The
-legacy `all` command still uses simulated snapshot features. Model family and LightGBM grid
-selection use validation average precision; test is evaluated after freeze. The local
-manifest carries candidate results, selected parameters and dependency/source/model hashes.
-Snapshot labels are generated draws; event labels describe simulated renewal opportunities.
-An external source needs independent rights, schema, eligibility, label and watermark
-verification. The web proxy uses a fixed server-side backend destination and allowlisted
-paths. Local ports bind to loopback; production authentication remains open. The data/model
-view shows local lineage and attempts; cloud infrastructure telemetry needs actual resources
-and monitoring evidence. Cloud resources remain planned, not provisioned.
-The System response identifies local SQLite, simulated source/label truth, cloud not connected
-and authentication not configured. Risk query state is encoded in the URL for replayable
-navigation; backend filters remain validated and bounded.
+memory; SQLite serves small demos; no cloud scheduler or service integration has been verified.
+The legacy `all` command still uses simulated snapshot features. Model selection uses validation
+average precision and evaluates the frozen test cohort once. System identifies local SQLite,
+simulated source/labels, cloud not connected and authentication not configured.
+
+An explicit, optional `publish-gcp` adapter accepts only a validated synthetic event release.
+It uploads source bytes, manifest and typed bronze rows to existing GCS/BigQuery resources,
+using create-only object generation preconditions, deterministic load-job IDs and streamed
+field/hash/key/lineage reconciliation. Fakes cover protocol behavior; no Google Cloud calls
+have been made and no resource is provisioned.
+
+```mermaid
+flowchart LR
+  R[(Local immutable synthetic event release)] -. explicit command after separate approval .-> G[(Existing private versioned GCS)]
+  G -. typed bronze artifact .-> B[(Existing partitioned BigQuery table)]
+```
+
+The web proxy remains a fixed server-side destination with allowlisted paths. Local ports bind
+to loopback and production authentication is open. Risk query state is encoded in the URL.
 
 ## Target cloud architecture (planned)
 
