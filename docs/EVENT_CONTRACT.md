@@ -6,8 +6,8 @@ Resolves: Define temporal event, renewal-label, and analyst-serving contracts.
 ## Observation and label
 
 Observation grain is synthetic customer × scheduled expiry, with prediction cutoff equal
-to the scheduled expiry date. A subscription opportunity must already be known before
-that cutoff. Churn means no renewal event for that opportunity in the inclusive interval
+to the scheduled expiry date. The subscription must occur before the cutoff and be
+available by the cutoff date (inclusive). Churn means no renewal event for that opportunity in the inclusive interval
 `[expiry, expiry + 30 days]`. Source completeness and evaluation freeze must cover that
 interval. Labels use the latest revisions available at freeze; a late outcome correction
 that adds, removes or changes a qualifying renewal advances label availability. It cannot

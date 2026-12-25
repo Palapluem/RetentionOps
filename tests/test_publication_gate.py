@@ -251,6 +251,14 @@ def test_legacy_logistic_release_with_combined_train_totals_is_readable(publicat
     assert status["quality_summary"]["source_coverage_status"] == "not_declared"
     assert status["quality_summary"]["captured_churners"] == 5
     assert list_releases(root)["releases"][0]["state"] == "legacy"
+    # Preserve the entire order and the captured count, but change probability quality.
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute("UPDATE predictions SET churn_probability=churn_probability * 0.5")
+        assert client.get("/ready").status_code == 200  # uncommitted change is invisible
+        conn.commit()
+        assert_publication_blocked(root)
+        conn.execute("UPDATE predictions SET churn_probability=churn_probability * 2.0")
+    assert client.get("/ready").status_code == 200
     current = run_pipeline(root, customers=100, seed=2)["model_version"]
     with pytest.raises(ValueError, match="legacy"):
         restore_release(root, manifest["model_version"], current)

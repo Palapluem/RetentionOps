@@ -48,19 +48,23 @@ LIGHTGBM_GRID = (
 def temporal_split(records: list[Snapshot]) -> dict[str, list[Snapshot]]:
     if {r.as_of_date for r in records} != set(CUTOFFS):
         raise ValueError("Expected exactly the four documented temporal cohorts")
+    # Stable probability ties must match the customer order used by the serving queue.
+    records = sorted(records, key=lambda r: (r.customer_id, r.as_of_date))
+    if len({(r.customer_id, r.as_of_date) for r in records}) != len(records):
+        raise ValueError("Duplicate customer and cutoff in model input")
     cohorts = {
         "train": [r for r in records if r.as_of_date in CUTOFFS[:2]],
         "validation": [r for r in records if r.as_of_date == CUTOFFS[2]],
         "test": [r for r in records if r.as_of_date == CUTOFFS[3]],
     }
-    for name, rows in cohorts.items():
-        if {r.churn_30d for r in rows} != {0, 1}:
-            raise ValueError(f"Both target classes required in {name} cohort")
     for older, newer in (("train", "validation"), ("validation", "test")):
         if max(r.label_available_at for r in cohorts[older]) > min(
             r.as_of_date for r in cohorts[newer]
         ):
             raise ValueError("Temporal embargo failed: labels unavailable at next cutoff")
+    for cutoff in CUTOFFS:
+        if {r.churn_30d for r in records if r.as_of_date == cutoff} != {0, 1}:
+            raise ValueError(f"Both target classes required at cutoff {cutoff}")
     return cohorts
 
 
@@ -72,6 +76,12 @@ def matrix(records: list[Snapshot]) -> tuple[np.ndarray, np.ndarray]:
 
 
 def evaluate(labels: np.ndarray, probabilities: np.ndarray) -> dict:
+    if labels.ndim != 1 or not labels.size or probabilities.shape != labels.shape:
+        raise ValueError("Expected aligned, nonempty label and probability vectors")
+    if not np.isfinite(probabilities).all() or np.any((probabilities < 0) | (probabilities > 1)):
+        raise ValueError("Expected finite probabilities in [0, 1]")
+    if set(np.unique(labels)) != {0, 1}:
+        raise ValueError("Both target classes required for binary evaluation")
     k = max(1, math.ceil(len(labels) * 0.1))
     # Stable tie resolution uses the deterministic source ordering.
     top = np.argsort(-probabilities, kind="stable")[:k]

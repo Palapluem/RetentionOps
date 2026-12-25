@@ -14,8 +14,9 @@ to the same cross-cohort label embargo; a label is available no earlier than cut
 | Test | 2026-09-30 | 2026-10-30 | Evaluate the frozen selection and reference baselines once |
 
 An older partition's labels must be available by the next cutoff (equality is allowed at
-day granularity). Freeze defaults to 2026-11-03 and can be set explicitly. Each cohort must
-contain both classes; fail with a clear error otherwise. Repeated customer overlap is recorded;
+day granularity). Freeze defaults to 2026-11-03 and can be set explicitly. Before fitting,
+reject duplicate customer/cutoff keys and require both classes at every monthly cutoff,
+including June and July separately. Older releases retain their original training protocol. Repeated customer overlap is recorded;
 this is an out-of-time test, not a cold-start/unseen-customer evaluation.
 
 Logistic Regression uses train-only StandardScaler, fixed C=1, max_iter=500 and the run seed.
@@ -34,12 +35,17 @@ is frozen, test reports the selected model plus reference models not already rep
 that selection: constant-prior always, and Logistic Regression when LightGBM wins. Unselected
 LightGBM candidates are not evaluated on test. Metrics are average precision, ROC-AUC, log
 loss, Brier, precision/recall at top 10%, positive count/rate and five calibration bins.
-Top-k uses `ceil(0.1 × n)` and stable source-order ties. The synthetic input paths order
-observations within each cutoff by customer ID, which is also the serving tie-breaker.
+Before evaluation, check that both binary classes are present and the probability vector
+aligns with the labels and contains only finite values in [0, 1]. Training sorts observations
+by customer ID and cutoff before splitting. Top-k uses `ceil(0.1 × n)` and stable ties, so
+an input permutation cannot change which equal scores enter the queue.
 The UI shows captured churners over all test churners for recall and over all top-k rows
 for precision. The review set spans all risk bands. Brier is mean squared probability
 error. Empty calibration bins are omitted;
-counts must reconcile to cohort size.
+counts must reconcile to cohort size. The publication check recomputes holdout Brier from
+the scored rows and labels during the ranking scan (relative tolerance `1e-10`, absolute
+`1e-12`). This also checks legacy scores, but equal aggregate errors cannot prove row-level
+integrity. Only newer releases have a publication digest.
 Average precision is the non-interpolated precision–recall summary defined by
 [scikit-learn](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html),
 not trapezoidal PR area. Temporal ordering follows the principle described in the

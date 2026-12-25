@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import random
+import shutil
 import tempfile
 from datetime import date, timedelta
 from pathlib import Path
@@ -133,6 +134,18 @@ def read_snapshots(path: Path, as_of: date = DEFAULT_AS_OF) -> list[Snapshot]:
 
 def ingest_snapshots(source: Path, root: Path, as_of: date) -> tuple[list[Snapshot], dict]:
     """Validate first, then publish one immutable content-addressed local source release."""
+    raw = root / "data" / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=raw, prefix=".staging-") as staging:
+        staged = Path(staging) / "release"
+        staged.mkdir()
+        # Never reopen a producer-owned path after validation.
+        shutil.copyfile(source, staged / "snapshots.csv")
+        return _publish_snapshots(staged, raw, as_of)
+
+
+def _publish_snapshots(staged: Path, raw: Path, as_of: date) -> tuple[list[Snapshot], dict]:
+    source = staged / "snapshots.csv"
     records = read_snapshots(source, as_of)
     checksum = sha256_file(source)
     manifest = {
@@ -144,8 +157,6 @@ def ingest_snapshots(source: Path, root: Path, as_of: date) -> tuple[list[Snapsh
         "rows": len(records),
         "cutoffs": sorted({str(r.as_of_date) for r in records}),
     }
-    raw = root / "data" / "raw"
-    raw.mkdir(parents=True, exist_ok=True)
     release = raw / manifest["source_release_id"]
     if release.exists():
         if (
@@ -154,10 +165,6 @@ def ingest_snapshots(source: Path, root: Path, as_of: date) -> tuple[list[Snapsh
         ):
             raise ValueError("Corrupt immutable source release; restore from original source")
     else:
-        with tempfile.TemporaryDirectory(dir=raw, prefix=".staging-") as staging:
-            staged = Path(staging) / "release"
-            staged.mkdir()
-            (staged / "snapshots.csv").write_bytes(source.read_bytes())
-            (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-            staged.rename(release)
+        (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        staged.rename(release)
     return records, manifest
