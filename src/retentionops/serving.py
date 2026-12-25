@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from .data import FEATURES
+from .integrity import SCORE_ORDER
 from .publication import (
     CohortPage,
     Contract,
@@ -83,10 +84,32 @@ def risk_band(probability):
     return "high" if probability >= 0.4 else "watch" if probability >= 0.2 else "low"
 
 
-def risk(conn, release: Publication, limit=20, offset=0, search="", band="all", auto_renew=None):
+def risk(
+    conn,
+    release: Publication,
+    limit=20,
+    offset=0,
+    search="",
+    band="all",
+    auto_renew=None,
+    top_pct=None,
+    model_version=None,
+):
     summary = release.overview
+    if model_version is not None and model_version != summary.model_version:
+        raise HTTPException(
+            409, "The active release changed. This link refers to an earlier ranking."
+        )
     clauses = ["p.model_version=?", "p.as_of_date=?"]
     params = [summary.model_version, summary.score_cutoff.isoformat()]
+    if top_pct is not None:
+        # Narrow the original ranked prefix. Never refill it from lower ranks after filtering.
+        capacity = next(p.reviewed for p in release.quality.review_curve if p.top_pct == top_pct)
+        clauses.append(
+            "p.customer_id IN (SELECT p.customer_id FROM predictions p "
+            f"WHERE p.model_version=? AND p.as_of_date=? ORDER BY {SCORE_ORDER} LIMIT ?)"
+        )
+        params.extend([summary.model_version, summary.score_cutoff.isoformat(), capacity])
     if search:
         clauses.append("p.customer_id LIKE ?")
         params.append(f"%{search}%")
@@ -106,8 +129,7 @@ def risk(conn, release: Publication, limit=20, offset=0, search="", band="all", 
     where = " AND ".join(clauses)
     count = conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", params).fetchone()[0]
     rows = conn.execute(
-        f"SELECT p.*,f.snapshot FROM {table} WHERE {where} "
-        "ORDER BY p.churn_probability DESC,p.customer_id LIMIT ? OFFSET ?",
+        f"SELECT p.*,f.snapshot FROM {table} WHERE {where} ORDER BY {SCORE_ORDER} LIMIT ? OFFSET ?",
         [*params, limit, offset],
     ).fetchall()
     items = []

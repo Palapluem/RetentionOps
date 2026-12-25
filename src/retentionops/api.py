@@ -34,8 +34,22 @@ def risk_filters(
     search: Annotated[str, Query(max_length=32, pattern=r"^[A-Za-z0-9-]*$")] = "",
     band: Literal["all", "high", "watch", "low"] = "all",
     auto_renew: Annotated[int | None, Query(ge=0, le=1)] = None,
+    top_pct: Annotated[int | None, Query(ge=5, le=100, multiple_of=5)] = None,
+    model_version: Annotated[
+        str | None, Query(pattern=r"^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$")
+    ] = None,
 ) -> dict:
-    return dict(limit=limit, offset=offset, search=search, band=band, auto_renew=auto_renew)
+    if top_pct is not None and model_version is None:
+        raise HTTPException(422, "A review queue requires its model version.")
+    return dict(
+        limit=limit,
+        offset=offset,
+        search=search,
+        band=band,
+        auto_renew=auto_renew,
+        top_pct=top_pct,
+        model_version=model_version,
+    )
 
 
 def create_app(root: Path | None = None) -> FastAPI:
