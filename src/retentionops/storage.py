@@ -140,13 +140,33 @@ def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None)
             raise ValueError("Publication requires a running job")
         finished = datetime.now(UTC)
         elapsed = max(0, (finished - datetime.fromisoformat(started[0])).total_seconds())
+        completion = (finished.isoformat(), version, release.overview.customers, elapsed, run_id)
         completed = conn.execute(
             "UPDATE pipeline_runs SET state='succeeded', finished_at=?, model_version=?, "
             "output_rows=?, elapsed_seconds=? WHERE run_id=? AND state='running'",
-            (finished.isoformat(), version, release.overview.customers, elapsed, run_id),
+            completion,
         )
-        if completed.rowcount != 1:
+        # rowcount covers the direct update, not changes made by AFTER triggers.
+        if (
+            completed.rowcount != 1
+            or conn.execute(
+                "SELECT 1 FROM pipeline_runs WHERE state='succeeded' AND finished_at=? "
+                "AND model_version=? AND output_rows=? AND elapsed_seconds=? AND run_id=? "
+                "AND error_type IS NULL",
+                completion,
+            ).fetchone()
+            is None
+        ):
             raise sqlite3.IntegrityError("Publication job was not completed")
+
+    # Check last: even recording job success can affect the active pointer.
+    if (
+        conn.execute(
+            "SELECT 1 FROM active_release WHERE slot=1 AND model_version=?", (version,)
+        ).fetchone()
+        is None
+    ):
+        raise sqlite3.IntegrityError("Active release changed during activation")
 
 
 @contextmanager

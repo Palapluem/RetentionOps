@@ -8,8 +8,11 @@ source workflow below; start Uvicorn bound to `127.0.0.1`. `/health` is process 
 reconciled score keys, feature cutoffs, label maturity, cohort totals and holdout counts.
 Each System or analyst read checks one SQLite snapshot. Local AI checks a fresh snapshot
 before and after inference, without holding a database connection while waiting for Ollama.
-The writer runs it before activating a release so a failed check rolls back publication
-and preserves the prior pointer. Overview reports `trained_at` and
+Publish and restore verify the release before activation, then read back the completion
+record and active pointer before commit. A mismatch rolls back the SQLite transaction.
+Check `/ready` and `/api/v1/jobs` and investigate the writer before retrying. Files written
+outside SQLite may remain. See the [rollback drill](evidence/ROP-026_2026-12-26.md).
+Overview reports `trained_at` and
 `score_cutoff`; the fixed historical cutoff is visible separately from service readiness.
 Only one pipeline writer per root.
 
