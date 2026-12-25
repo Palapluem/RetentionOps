@@ -416,6 +416,31 @@ def test_gcs_rejects_unprotected_bucket_before_upload(tmp_path, setting, message
     assert bucket.objects == {}
 
 
+def test_gcs_checks_manifest_types_again_after_staging(tmp_path, monkeypatch):
+    manifest = create_source_release(tmp_path)
+    bucket = FakeBucket("retentionops-demo")
+    copyfile = cloud_module.shutil.copyfile
+
+    def change_manifest(src, dst):
+        copyfile(src, dst)
+        if dst.name == "manifest.json":
+            data = json.loads(dst.read_text())
+            data["quality"]["watermark_passed"] = 1
+            dst.write_text(json.dumps(data))
+
+    monkeypatch.setattr(cloud_module.shutil, "copyfile", change_manifest)
+    with pytest.raises(ValueError, match="manifest changed"):
+        publish_event_release_to_gcs(
+            tmp_path,
+            manifest["source_release_id"],
+            client=FakeStorageClient(bucket),
+            bucket_name=bucket.name,
+            location=LOCATION,
+            max_upload_bytes=10_000_000,
+        )
+    assert bucket.objects == {}
+
+
 def test_gcs_enforces_explicit_upload_cap_before_writing_objects(tmp_path):
     manifest = create_source_release(tmp_path)
     bucket = FakeBucket("retentionops-demo")

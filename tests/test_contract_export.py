@@ -10,6 +10,23 @@ export = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(export)
 
 
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object", "allOf": [{"$ref": "#/components/schemas/Overview"}]},
+        {"type": "string", "oneOf": [{"const": "a"}, {"const": "b"}]},
+        {"type": "object", "additionalProperties": False},
+        {"type": "array", "items": {"type": "string", "nullable": True}},
+        {"type": "object", "properties": {}, "additionalProperties": {"type": "number"}},
+        {"$ref": "#/components/schemas/Overview/properties/id"},
+        {"type": "object", "properties": {}, "required": ["missing"]},
+    ],
+)
+def test_unsupported_shapes_cannot_silently_widen_client_types(schema):
+    with pytest.raises(ValueError):
+        export.typescript_type(schema)
+
+
 def test_nullable_arrays_enums_and_required_fields():
     schema = {
         "type": "object",

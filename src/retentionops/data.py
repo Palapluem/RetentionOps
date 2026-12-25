@@ -58,6 +58,36 @@ def canonical_hash(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def parse_source_object(text: str) -> dict:
+    """Reject ambiguous field names, including escaped equivalents in nested objects."""
+
+    def unique_fields(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate JSON field")
+        return result
+
+    result = json.loads(text, object_pairs_hook=unique_fields)
+    if not isinstance(result, dict):
+        raise ValueError("Expected JSON object")
+    return result
+
+
+def read_manifest(path: Path) -> dict:
+    try:
+        return parse_source_object(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError("Missing or invalid release manifest") from exc
+
+
+def manifest_matches(path: Path, expected: dict) -> bool:
+    # Python dict equality treats true, 1 and 1.0 as equal. Compare canonical JSON instead.
+    try:
+        return canonical_hash(read_manifest(path)) == canonical_hash(expected)
+    except (ValueError, RecursionError):
+        return False
+
+
 def generate_snapshots(path: Path, customers: int = 650, seed: int = SEED) -> int:
     if not 50 <= customers <= 100000:
         raise ValueError("customers must be between 50 and 100000")
@@ -118,6 +148,15 @@ def read_snapshots(path: Path, as_of: date = DEFAULT_AS_OF) -> list[Snapshot]:
                         raise ValueError(f"Invalid binary field: {field}")
                     row[field] = int(row[field])
                 record = Snapshot.model_validate(row)
+                # The date parser also accepts epochs and midnight timestamps. CSV does not.
+                for field in (
+                    "as_of_date",
+                    "feature_max_event_at",
+                    "source_max_available_at",
+                    "label_available_at",
+                ):
+                    if row[field] != getattr(record, field).isoformat():
+                        raise ValueError(f"Expected YYYY-MM-DD for {field}")
             except (ValidationError, ValueError, TypeError) as exc:
                 raise ValueError(f"Invalid snapshot at CSV line {line}: {exc}") from exc
             key = (record.customer_id, record.as_of_date)
@@ -159,9 +198,8 @@ def _publish_snapshots(staged: Path, raw: Path, as_of: date) -> tuple[list[Snaps
     }
     release = raw / manifest["source_release_id"]
     if release.exists():
-        if (
-            sha256_file(release / "snapshots.csv") != checksum
-            or json.loads((release / "manifest.json").read_text()) != manifest
+        if sha256_file(release / "snapshots.csv") != checksum or not manifest_matches(
+            release / "manifest.json", manifest
         ):
             raise ValueError("Corrupt immutable source release; restore from original source")
     else:

@@ -56,6 +56,7 @@ const featureNames: Record<string, string> = {
 type Filters = { search: string; band: string; auto: string; top?: string; version?: string };
 const emptyFilters: Filters = { search: "", band: "all", auto: "all" };
 const pageSize = 12;
+const riskKeys = ["top_pct", "model_version", "band", "auto_renew", "page", "search"];
 
 function riskLocation(params: { get: (name: string) => string | null }) {
   const search = params.get("search")?.trim() || "";
@@ -758,6 +759,8 @@ export default function Workspace({ view }: { view: View }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { filters: applied, offset } = riskLocation(searchParams);
+  const ambiguousQueue =
+    view === "risk" && riskKeys.some((key) => searchParams.getAll(key).length > 1);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -782,6 +785,7 @@ export default function Workspace({ view }: { view: View }) {
   const path = `workspace?${query.toString()}`;
   const key = `${path}|${refresh}`;
   useEffect(() => {
+    if (ambiguousQueue) return;
     const controller = new AbortController();
     readData<WorkspaceData>(path, controller.signal)
       .then((data) => {
@@ -812,10 +816,10 @@ export default function Workspace({ view }: { view: View }) {
           });
       });
     return () => controller.abort();
-  }, [path, key, queryVersion]);
+  }, [path, key, queryVersion, ambiguousQueue]);
   useEffect(() => () => detailRequest.current?.abort(), []);
   const reload = () => setRefresh((current) => current + 1);
-  const current = result?.key === key ? result : null;
+  const current = !ambiguousQueue && result?.key === key ? result : null;
   const data = current?.data;
   useEffect(() => {
     if (!current || focusPage.current === null) return;
@@ -825,6 +829,22 @@ export default function Workspace({ view }: { view: View }) {
     }
     focusPage.current = null;
   }, [current, view, offset]);
+  if (ambiguousQueue || current?.reviewError)
+    return (
+      <Frame view={view} refresh={reload}>
+        <section className="state-panel" role="alert">
+          <h2>Choose a new review queue</h2>
+          <p>
+            {ambiguousQueue
+              ? "The link repeats a review parameter. Use each parameter only once."
+              : current?.error}
+          </p>
+          <Link href="/" className="button primary">
+            Return to retention review
+          </Link>
+        </section>
+      </Frame>
+    );
   if (!current)
     return (
       <Frame view={view} refresh={reload}>
@@ -836,18 +856,6 @@ export default function Workspace({ view }: { view: View }) {
           </div>
           <h2>Loading published results</h2>
           <p>Checking the active data and model publication.</p>
-        </section>
-      </Frame>
-    );
-  if (current.reviewError)
-    return (
-      <Frame view={view} refresh={reload}>
-        <section className="state-panel" role="alert">
-          <h2>Choose a new review queue</h2>
-          <p>{current.error}</p>
-          <Link href="/" className="button primary">
-            Return to retention review
-          </Link>
         </section>
       </Frame>
     );

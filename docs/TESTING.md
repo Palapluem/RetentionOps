@@ -22,6 +22,12 @@ directory to isolate the generated snapshot and event outputs. The default is th
 directory. `pip-audit` needs network access to its advisory service. The tracked-file guard
 covers forbidden paths and selected credential patterns.
 
+For the [contract checkpoint](evidence/ROP-025_2026-12-26.md), run
+`python -m pytest -q tests/test_{data,events,source_contract,cloud,http_contract,contract_export}.py`
+in Bash. Regenerate the API, TypeScript and source schemas with `python scripts/export_contracts.py`.
+Review intentional changes before checking for drift. Policy and feature files are compared
+with actual synthetic releases; the exporter does not overwrite them.
+
 Use tests for behavior and failure boundaries. Do not encode arbitrary target accuracy for
 synthetic data. Do not treat metadata validation as an independent raw-event leakage audit.
 Use fixed source cohorts for reproducibility and never tune parameters to improve the test

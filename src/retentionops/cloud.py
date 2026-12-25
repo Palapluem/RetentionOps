@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .data import canonical_hash, sha256_file
+from .data import canonical_hash, manifest_matches, sha256_file
 from .events import load_event_source
 
 _PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
@@ -279,7 +279,7 @@ def publish_event_release_to_gcs(
         shutil.copyfile(manifest_path, staged_manifest)
         if sha256_file(staged_raw) != manifest["identity"]["sha256"]:
             raise ValueError("Local event bytes changed after source release verification")
-        if json.loads(staged_manifest.read_text(encoding="utf-8")) != manifest:
+        if not manifest_matches(staged_manifest, manifest):
             raise ValueError("Local source manifest changed after release verification")
         _write_bronze_ndjson(bronze_path, events, manifest)
         total_bytes = (

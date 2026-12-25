@@ -37,6 +37,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
           }
         }
       }
@@ -52,6 +62,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -150,8 +170,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Requires model_version.",
               "title": "Top Pct"
-            }
+            },
+            "description": "Requires model_version."
           },
           {
             "name": "model_version",
@@ -182,12 +204,32 @@
               }
             }
           },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Validation Error",
+            "description": "Invalid, repeated or unsupported filter",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ranking no longer active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -209,6 +251,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
           }
         }
       }
@@ -224,6 +276,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModelStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -322,8 +384,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Requires model_version.",
               "title": "Top Pct"
-            }
+            },
+            "description": "Requires model_version."
           },
           {
             "name": "model_version",
@@ -354,12 +418,32 @@
               }
             }
           },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Validation Error",
+            "description": "Invalid, repeated or unsupported filter",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ranking no longer active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -378,6 +462,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JobPage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -407,24 +501,6 @@
       "post": {
         "summary": "Local Insight",
         "operationId": "local_insight_api_v1_insights_post",
-        "parameters": [
-          {
-            "name": "X-RetentionOps-Local-Insight",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Retentionops-Local-Insight"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -436,17 +512,28 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "403": {
+            "description": "Local UI action required",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-RetentionOps-Local-Insight",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "generate"
+            }
+          }
+        ]
       }
     },
     "/api/v1/customers/{customer_id}": {
@@ -493,12 +580,32 @@
               }
             }
           },
+          "503": {
+            "description": "Publication or history unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "Validation Error",
+            "description": "Invalid, repeated or unsupported filter",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown release or customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
                 }
               }
             }
@@ -893,17 +1000,42 @@
         "title": "DataQualitySummary",
         "description": "Aggregate-only source, maturity, reconciliation, and holdout facts."
       },
-      "HTTPValidationError": {
+      "ErrorDetail": {
         "properties": {
           "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
+            "type": "string",
             "title": "Detail"
           }
         },
+        "additionalProperties": false,
         "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "detail"
+        ],
         "title": "HTTPValidationError"
       },
       "Health": {
@@ -1949,22 +2081,23 @@
               ]
             },
             "type": "array",
-            "title": "Location"
+            "title": "Loc"
           },
           "msg": {
             "type": "string",
-            "title": "Message"
+            "title": "Msg"
           },
           "type": {
             "type": "string",
-            "title": "Error Type"
+            "title": "Type"
           },
           "input": {
             "title": "Input"
           },
           "ctx": {
+            "additionalProperties": true,
             "type": "object",
-            "title": "Context"
+            "title": "Ctx"
           }
         },
         "type": "object",
