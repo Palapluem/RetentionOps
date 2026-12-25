@@ -444,9 +444,10 @@ contract generation ไม่ทำให้ไฟล์เปลี่ยน, b
 เฉพาะ default lock พบว่า CLI import ได้โดยไม่มี `google` package; 270 tests ผ่านและ test ที่ต้อง
 ใช้ SDK ถูก skip 1 รายการตามที่ตั้งใจ
 
-ยังไม่ได้ทดสอบ container เพราะ Docker daemon socket ไม่มี และไม่ได้ใช้ ADC หรือเรียก GCP
-แม้ติดตั้ง SDK สำหรับทดสอบการสร้าง BigQuery config ก็ใช้ fake client เท่านั้น ผลนี้จึงไม่ใช่
-หลักฐาน IAM, region, cost หรือ integration จริง ทดสอบซ้ำจาก clean detached worktree ที่ commit
-`1de0f15` ผ่าน local smoke, contract, cloud-lock audit, frontend build และ browser 49 tests
-ส่วน GitHub Actions ของ combined branch ยังต้องตรวจต่อ รายละเอียดคำสั่ง/ผลอยู่ใน
-[ROP-022 evidence](evidence/ROP-022_2026-12-25.md)
+เครื่อง local ไม่มี Docker daemon จึงไม่ได้รัน container เอง แต่ GitHub Actions run `51769636458`
+ผ่านทั้ง browser และ container jobs รวม failure-intake/restore checks ส่วน Python job ผ่าน smoke
+และ contract แล้วหยุดที่ full `pip-audit` ซึ่งยังพบ `lightgbm 4.7.0 / CVE-2026-92786`; cloud-lock
+audit ใน CI จึงยังไม่ถูกรัน (ตรวจแยกในเครื่องแล้วผ่าน) ไม่ได้ใช้ ADC หรือเรียก GCP; tests ใช้
+fake clients เท่านั้น จึงไม่ใช่หลักฐาน IAM, region, cost หรือ integration จริง ทดสอบซ้ำจาก clean
+worktree ที่ commit `1de0f15` ผ่าน local smoke, contract, cloud-lock audit, frontend build และ
+browser 49 tests รายละเอียดอยู่ใน [ROP-022 evidence](evidence/ROP-022_2026-12-25.md)
