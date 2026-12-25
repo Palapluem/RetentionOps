@@ -218,6 +218,20 @@ for (const view of ["/overview", "/risk", "/cohorts", "/status"]) {
   });
 }
 
+test("all five navigation links fit without sideways scrolling on narrow screens", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const links = nav.getByRole("link");
+  await expect(links).toHaveCount(5);
+  for (const width of [320, 390, 760]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    for (const link of await links.all()) await expect(link).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test("mobile navigation, filters and tables fit the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/risk");

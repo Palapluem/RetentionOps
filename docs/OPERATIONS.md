@@ -6,7 +6,8 @@ Activate the venv; run `retentionops events` for the generated event demo or run
 source workflow below; start Uvicorn bound to `127.0.0.1`. `/health` is process liveness.
 `/ready` is HTTP 200 only when the serving database contains an active manifest and
 reconciled score keys, feature cutoffs, label maturity, cohort totals and holdout counts.
-System, analyst reads and the local AI use the same check in one SQLite read transaction.
+Each System or analyst read checks one SQLite snapshot. Local AI checks a fresh snapshot
+before and after inference, without holding a database connection while waiting for Ollama.
 The writer runs it before activating a release so a failed check rolls back publication
 and preserves the prior pointer. Overview reports `trained_at` and
 `score_cutoff`; the fixed historical cutoff is visible separately from service readiness.
@@ -199,24 +200,28 @@ constant-prior reference from the same holdout. Brier is mean squared probabilit
 is better). Recall at 10% is `churned rows in the top ceil(10% × test rows) / all churned test
 rows`; it is not a measured campaign conversion rate. The holdout is synthetic and historical.
 
-Local AI is opt-in per button and not a readiness or release dependency. The API accepts no
-prompt/body, requires the fixed internal action header, and the Next.js proxy accepts the
-documented loopback dashboard hosts on ports 3000 and 3100 plus an exact same-origin check.
-It constructs a fixed allowlist of cohort/model aggregates and calls
-Ollama only at `127.0.0.1:11434` for native operation. Proxy variables are bypassed. One
-inference runs at a time with a 10-second cooldown. The standard Compose stack does not connect
-to the host model or store model files in Docker; use the native API/web setup to enable AI.
-Model output must match a JSON schema containing at most two approved
-observation IDs and one approved next-step ID; RetentionOps renders the final text from
-verified release values. Invalid output is dropped. The browser checks that the returned model, source and cutoff
-match the displayed release before rendering observations. If a publication changed,
-refresh the dashboard and request a new insight. The API does not store or log prompts or
-insight responses, and inference errors do not affect source, score, or dashboard reads.
+Only **Generate insight** requests inference. The Next.js proxy checks the exact origin
+and approved loopback host on port 3000 or 3100. It discards caller input and sends a fixed
+action header to the API. The API constructs the prompt from approved aggregates and calls
+`http://127.0.0.1:11434/api/chat` without environment proxies. Neither POST follows redirects.
+Each API process admits one inference at a time, with at least 10 seconds between starts.
+Compose leaves the host model disconnected. Use the native setup for local inference.
+
+Ollama selects one or two distinct observation IDs and one next-step ID. The API validates
+them against options supported by the release, then rechecks the active quality summary,
+including model version, source and cutoff. A changed or unverifiable summary returns
+`status: unavailable`, `reason: publication_changed` and no observations. The browser also
+checks the returned identity against the displayed release. Select **Refresh dashboard**
+and check the new publication before retrying. This is a point-in-time check, not continuous
+monitoring. A later change requires a refresh. Inference failures do not affect score reads
+or readiness. RetentionOps does not persist prompts or replies.
 
 For native macOS, run Ollama in a separate terminal and install the model once:
 
 ```bash
-OLLAMA_NO_CLOUD=1 ollama serve
+# Terminal 1
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+# Terminal 2, only if missing
 ollama pull qwen3:4b-instruct
 ```
 

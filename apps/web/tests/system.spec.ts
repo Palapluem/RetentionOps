@@ -19,6 +19,7 @@ function readyInsight(system: SystemData): LocalInsight {
         text: `The evaluated test cohort has ${quality.test_cohort_rows} mature rows.`,
       },
     ],
+    next_step_id: "review_cohort_denominators",
     next_step: "Review eligible and churned denominators across the cohorts.",
     reason: null,
   };
@@ -70,6 +71,12 @@ test("home shows the actual local system release and source boundary", async ({
     `${(100 * quality.precision_at_10pct).toFixed(1)}% precision`,
   );
   await expect(metrics).toContainText("Mean squared probability error");
+  const comparison = page.getByRole("region", { name: "Average precision comparison" });
+  await expect(comparison.getByRole("definition")).toHaveText([
+    quality.validation_average_precision.toFixed(3),
+    quality.test_average_precision.toFixed(3),
+    quality.baseline_average_precision.toFixed(3),
+  ]);
   await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate insight" })).toBeEnabled();
   await expect(page.getByRole("definition").filter({ hasText: /^Not connected/ })).toBeVisible();
@@ -113,6 +120,26 @@ test("local AI insight is opt-in and displays only bounded advisory evidence", a
   await expect(page.getByRole("status")).toContainText("mature rows");
   await expect(page.getByRole("status")).toContainText("Advisory only");
   await expect(page.getByRole("status")).not.toContainText("SYN-");
+  await page.getByRole("link", { name: "Review cohort counts" }).click();
+  await expect(page.locator("#cohort-evidence")).toBeFocused();
+  await expect(page.getByRole("status")).toContainText("Advisory only");
+});
+
+test("a release changed during inference requires refresh without showing an observation", async ({
+  page,
+}) => {
+  await page.route("**/api/retention/insights", (route) =>
+    route.fulfill({
+      json: { status: "unavailable", reason: "publication_changed", observations: [] },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Generate insight" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Refresh");
+  await expect(page.getByText("Advisory only", { exact: false })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Inspect metrics" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Refresh dashboard" }).click();
+  await expect(page.getByRole("button", { name: "Generate insight" })).toBeEnabled();
 });
 
 for (const [field, value] of [
@@ -135,6 +162,54 @@ for (const [field, value] of [
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   });
 }
+
+test("the model comparison stays on the same release and takes keyboard focus", async ({
+  page,
+  request,
+}) => {
+  const system = await (await request.get("/api/retention/system-status")).json();
+  const result = readyInsight(system);
+  result.next_step_id = "compare_validation_and_holdout";
+  result.next_step = "Compare validation selection evidence with the frozen holdout metrics.";
+  await page.route("**/api/retention/insights", (route) => route.fulfill({ json: result }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Generate insight" }).click();
+  const link = page.getByRole("link", { name: "Compare average precision" });
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#model-evidence")).toBeFocused();
+  await expect(page.getByRole("status")).toContainText("Advisory only");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test("a snapshot review links to the undeclared watermark and shows no invented validation AP", async ({
+  page,
+  request,
+}) => {
+  const system = await (await request.get("/api/retention/system-status")).json();
+  Object.assign(system.active_release, {
+    event_release_id: null,
+    source_complete_through: null,
+    validation_average_precision: null,
+  });
+  Object.assign(system.quality_summary, {
+    source_kind: "snapshot",
+    source_coverage_status: "not_declared",
+    source_complete_through: null,
+    validation_average_precision: null,
+  });
+  const result = readyInsight(system);
+  result.next_step_id = "confirm_source_watermark";
+  result.next_step = "Confirm the next source completeness watermark before replaying events.";
+  await page.route("**/api/retention/system-status", (route) => route.fulfill({ json: system }));
+  await page.route("**/api/retention/insights", (route) => route.fulfill({ json: result }));
+  await page.goto("/");
+  await expect(page.locator("#model-evidence").getByRole("definition").first()).toHaveText("N/A");
+  await page.getByRole("button", { name: "Generate insight" }).click();
+  await page.getByRole("link", { name: "Check source coverage" }).click();
+  await expect(page.locator("#source-evidence")).toBeFocused();
+  await expect(page.locator("#source-evidence")).toContainText("Watermark not declared");
+});
 
 test("refreshing System discards an in-flight insight", async ({ page, request }) => {
   const system = await (await request.get("/api/retention/system-status")).json();
@@ -252,6 +327,7 @@ test("system displays a first failed attempt before any publication", async ({ p
   await expect(history).toContainText("ValueError");
   await expect(page.getByText("No active scored source", { exact: true })).toBeVisible();
   await expect(page.getByText("Awaiting first publication", { exact: true })).toBeVisible();
+  await expect(page.getByText("retentionops events", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Mature cohort denominators" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Generate insight" })).toBeDisabled();
 });
@@ -278,6 +354,9 @@ test("an unverifiable publication hides metrics but keeps attempt history", asyn
   );
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Check the active publication" })).toBeVisible();
+  await expect(page.getByText("retentionops releases", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "View attempts" }).click();
+  await expect(page.locator("#pipeline-attempts")).toBeFocused();
   const metrics = page.getByRole("region", { name: "Data quality & model health" });
   await expect(metrics).toContainText("Verification failed");
   await expect(page.getByText(/No active|first (run|publication)|Release reconciled/)).toHaveCount(

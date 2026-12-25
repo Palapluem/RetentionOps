@@ -98,8 +98,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         # The server constructs the entire input from the active release; caller data is unused.
         if action != "generate":
             raise HTTPException(403, "Local insight must be requested through the same-origin UI")
-        system = inspect_system(data_root)
-        return generate_insight(system.quality_summary, system.publication_state)
+        return generate_insight(data_root)
 
     @application.get("/api/v1/customers/{customer_id}", response_model=CustomerDetail)
     def customer(

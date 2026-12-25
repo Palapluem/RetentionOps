@@ -10,12 +10,15 @@ import time
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
+from http.client import HTTPException
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field
 
 from .serving import Contract, DataQualitySummary
+from .system_status import inspect_system
 
 ObservationId = Literal[
     "event_coverage_verified",
@@ -24,6 +27,7 @@ ObservationId = Literal[
     "model_above_baseline",
     "model_not_above_baseline",
     "test_cohort_mature",
+    "top_decile_capture",
     "exclusions_present",
 ]
 NextStepId = Literal[
@@ -34,6 +38,7 @@ NextStepId = Literal[
 UnavailableReason = Literal[
     "no_publication",
     "publication_unavailable",
+    "publication_changed",
     "runtime_unavailable",
     "model_not_installed",
     "timeout",
@@ -57,13 +62,14 @@ class LocalInsight(Contract):
     model_version: str | None
     score_cutoff: date | None
     advisory_only: Literal[True] = True
-    observations: list[InsightObservation] = Field(default_factory=list, max_length=3)
+    observations: list[InsightObservation] = Field(default_factory=list, max_length=2)
+    next_step_id: NextStepId | None
     next_step: str | None
     reason: UnavailableReason | None
 
 
 class _ModelSelection(Contract):
-    observation_ids: list[ObservationId] = Field(max_length=2)
+    observation_ids: list[ObservationId] = Field(min_length=1, max_length=2)
     next_step: NextStepId
 
 
@@ -88,6 +94,7 @@ def _observation_ids(summary: DataQualitySummary) -> list[str]:
     choices = [
         "publication_reconciled",
         "test_cohort_mature",
+        "top_decile_capture",
         "model_above_baseline"
         if summary.test_average_precision > summary.baseline_average_precision
         else "model_not_above_baseline",
@@ -103,7 +110,9 @@ def _observation_ids(summary: DataQualitySummary) -> list[str]:
 
 
 def _next_step_ids(summary: DataQualitySummary) -> list[str]:
-    steps = ["review_cohort_denominators", "compare_validation_and_holdout"]
+    steps = ["review_cohort_denominators"]
+    if summary.validation_average_precision is not None:
+        steps.append("compare_validation_and_holdout")
     if summary.source_coverage_status != "verified":
         steps.append("confirm_source_watermark")
     return steps
@@ -130,9 +139,16 @@ def _facts(summary: DataQualitySummary) -> dict:
         "test_cohort_rows": summary.test_cohort_rows,
         "test_churned": summary.test_churned,
         "test_churn_rate": round(summary.test_churn_rate, 4),
+        "validation_average_precision": (
+            round(summary.validation_average_precision, 4)
+            if summary.validation_average_precision is not None
+            else None
+        ),
         "test_average_precision": round(summary.test_average_precision, 4),
         "baseline_average_precision": round(summary.baseline_average_precision, 4),
         "test_brier": round(summary.test_brier, 4),
+        "review_capacity": summary.review_capacity,
+        "captured_churners": summary.captured_churners,
         "recall_at_10pct": round(summary.recall_at_10pct, 4),
     }
 
@@ -144,6 +160,7 @@ def _schema(observations: list[str], next_steps: list[str]) -> dict:
             "observation_ids": {
                 "type": "array",
                 "items": {"type": "string", "enum": observations},
+                "minItems": 1,
                 "maxItems": 2,
                 "uniqueItems": True,
             },
@@ -154,13 +171,18 @@ def _schema(observations: list[str], next_steps: list[str]) -> dict:
     }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _request_model(
     *, base_url: str, model: str, facts: dict, observations: list[str], next_steps: list[str]
 ) -> dict:
     selection_contract = _schema(observations, next_steps)
     instructions = (
         "You are a local analyst helper for a synthetic-data demo. Return only JSON matching "
-        "the supplied schema. Choose up to two observation IDs that are directly supported by "
+        "the supplied schema. Choose one or two distinct observation IDs supported by "
         "the facts and exactly one allowed next-step ID. Do not write prose, numbers, causes, "
         "ROI, campaign claims, or any new facts. If evidence is limited, prefer source and "
         "denominator checks."
@@ -188,14 +210,16 @@ def _request_model(
         },
         separators=(",", ":"),
     ).encode("utf-8")
+    if not _base_url_is_local(base_url):
+        raise ValueError("Loopback runtime required")
     request = urllib.request.Request(
-        f"{base_url.rstrip('/')}/api/chat",
+        "http://127.0.0.1:11434/api/chat",
         data=request_body,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     # Ignore proxy environment variables so even misconfigured HTTP_PROXY cannot forward facts.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     with opener.open(request, timeout=45) as response:
         raw = response.read(16_385)
     if len(raw) > 16_384:
@@ -248,6 +272,12 @@ def _observation_text(observation_id: str, summary: DataQualitySummary) -> str:
             f"{summary.test_churned:,} are labeled churned "
             f"({summary.test_churn_rate:.1%})."
         )
+    if observation_id == "top_decile_capture":
+        return (
+            f"The {summary.review_capacity:,} highest scores include "
+            f"{summary.captured_churners:,} of {summary.test_churned:,} churners "
+            f"in the synthetic test cohort ({summary.recall_at_10pct:.1%} recall)."
+        )
     if observation_id == "exclusions_present":
         return (
             f"Feature derivation excluded {summary.excluded_rows:,} opportunities without a "
@@ -274,19 +304,22 @@ def _unavailable(reason: UnavailableReason) -> LocalInsight:
         source_release_id=None,
         model_version=None,
         score_cutoff=None,
+        next_step_id=None,
         next_step=None,
         reason=reason,
     )
 
 
-def generate_insight(
-    summary: DataQualitySummary | None, publication_state: str = "ready"
-) -> LocalInsight:
-    """Ask one loopback model to select among verified, pre-rendered aggregate observations."""
+def generate_insight(root: Path) -> LocalInsight:
+    """Never hold a SQLite read transaction open while the local model runs."""
     global _LAST_INFERENCE_AT
+    system = inspect_system(root)
+    summary = system.quality_summary
     if summary is None:
         return _unavailable(
-            "publication_unavailable" if publication_state == "unavailable" else "no_publication"
+            "publication_unavailable"
+            if system.publication_state == "unavailable"
+            else "no_publication"
         )
     base_url = os.getenv("RETENTIONOPS_OLLAMA_URL", "http://127.0.0.1:11434")
     model = os.getenv("RETENTIONOPS_OLLAMA_MODEL", "qwen3:4b-instruct")
@@ -320,9 +353,9 @@ def generate_insight(
             return _unavailable(
                 "timeout" if isinstance(exc.reason, TimeoutError) else "runtime_unavailable"
             )
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             return _unavailable("invalid_response")
-        except OSError:
+        except (OSError, HTTPException):
             return _unavailable("runtime_unavailable")
     finally:
         _INFERENCE_LOCK.release()
@@ -332,6 +365,9 @@ def generate_insight(
         or selected["next_step"] not in available_steps
     ):
         return _unavailable("invalid_response")
+    # A writer may have switched or damaged the publication during inference.
+    if inspect_system(root).quality_summary != summary:
+        return _unavailable("publication_changed")
     return LocalInsight(
         status="ready",
         generated_at=datetime.now(UTC),
@@ -346,6 +382,7 @@ def generate_insight(
             )
             for observation_id in selected["observation_ids"]
         ],
+        next_step_id=selected["next_step"],
         next_step=_NEXT_STEP_TEXT[selected["next_step"]],
         reason=None,
     )

@@ -80,6 +80,7 @@ class DataQualitySummary(Contract):
     test_cohort_rows: int
     test_churned: int
     test_churn_rate: Probability
+    validation_average_precision: Probability | None
     test_average_precision: Probability
     baseline_average_precision: Probability
     test_brier: Probability
@@ -139,11 +140,12 @@ def verified_publication(
     facts = verify_release(conn, manifest)
     cohorts = _cohorts(manifest, facts)
     summary = _overview(manifest, facts)
+    status = _model_status(manifest, facts.selection, runs)
     return Publication(
         overview=summary,
         cohorts=cohorts,
-        status=_model_status(manifest, facts.selection, runs),
-        quality=_quality_summary(manifest, summary, cohorts),
+        status=status,
+        quality=_quality_summary(manifest, summary, cohorts, status),
     )
 
 
@@ -223,7 +225,7 @@ def _model_status(manifest, selection, runs):
     )
 
 
-def _quality_summary(manifest, result: Overview, cohort_page: CohortPage):
+def _quality_summary(manifest, result: Overview, cohort_page: CohortPage, status: ModelStatus):
     source = manifest["source"]
     quality = source.get("quality", {})
     events = source.get("events")
@@ -249,6 +251,7 @@ def _quality_summary(manifest, result: Overview, cohort_page: CohortPage):
         test_cohort_rows=test_cohort.eligible,
         test_churned=test_cohort.churned,
         test_churn_rate=test_cohort.churn_rate,
+        validation_average_precision=status.validation_average_precision,
         test_average_precision=result.average_precision,
         baseline_average_precision=result.baseline_average_precision,
         test_brier=result.brier,

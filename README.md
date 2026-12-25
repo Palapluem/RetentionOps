@@ -69,20 +69,23 @@ model. See the [recovery runbook and demo](docs/OPERATIONS.md#local-rollback--re
 
 ## Optional local AI insight (no API key)
 
-The System dashboard includes a user-triggered, advisory insight. Ollama runs the selected
-open model on this computer; RetentionOps sends only a small allowlist of synthetic cohort and
-model aggregates. The model can select approved observation IDs, while the API renders the
-verified values and wording. No free-text prompt, customer identifier, event row, or customer
-score is sent. Without Ollama or its model, the feature reports unavailable and the rest of the
-dashboard continues to work. The browser request is same-origin checked and sends no body; the
-API has a single inference slot and a short cooldown.
+On System, select **Generate insight** to ask a local model to highlight one or two findings.
+Follow the link to check cohort counts, average precision or source coverage on the same page.
+If the publication changes or fails verification during generation, refresh before trying again.
+The dashboard works without Ollama.
+
+Ollama receives a fixed prompt and allowlisted synthetic aggregates. It selects observation
+and next-step IDs. RetentionOps supplies the text, numbers and link destinations. The browser
+sends no request body. No subscriber IDs, event rows or individual scores go to the model.
 
 For AI, run the API and web app natively using the [manual setup](#run-manually). The default
 Docker Compose path intentionally leaves Ollama disconnected; it does not expose the host model
 server or put model files in a container volume. On macOS, start Ollama in a separate terminal:
 
 ```bash
-OLLAMA_NO_CLOUD=1 ollama serve
+# Terminal 1: keep this running on loopback.
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+# Terminal 2: only if the model isn't already installed.
 ollama pull qwen3:4b-instruct
 ```
 
@@ -174,7 +177,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Browser tests launch a production web server and API against generated customer fixtures.
+Browser tests launch the built web app and API on ports 3100 and 8100 with a fresh temporary
+synthetic fixture. The default suite disables inference. With the same setup and the local
+model running, use `npm run test:ai:local` from `apps/web` to test the real browser → API →
+Ollama path. See the [live test and release-switch drill](docs/evidence/ROP-019_2026-12-25.md).
+
 Include System state, API-backed values, URL filters/pagination, pinned details,
 error/retry, loading, proxy bounds, desktop/mobile accessibility and keyboard scrolling in
 verification, and record observed results in `docs/evidence/`. CI includes the complete

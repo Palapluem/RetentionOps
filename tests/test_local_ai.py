@@ -1,4 +1,8 @@
+import io
 import json
+import sqlite3
+import urllib.request
+from email.message import Message
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -6,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from retentionops import local_ai
 from retentionops.api import create_app
-from retentionops.pipeline import run_event_pipeline
+from retentionops.pipeline import run_event_pipeline, run_pipeline
 from retentionops.serving import data_quality
 from retentionops.storage import active_manifest, read_connection
 
@@ -28,9 +32,12 @@ AGGREGATE_FACT_FIELDS = {
     "test_cohort_rows",
     "test_churned",
     "test_churn_rate",
+    "validation_average_precision",
     "test_average_precision",
     "baseline_average_precision",
     "test_brier",
+    "review_capacity",
+    "captured_churners",
     "recall_at_10pct",
 }
 
@@ -160,6 +167,7 @@ def test_serialized_local_request_contains_only_aggregate_facts(publication, mon
     assert captured["read_limit"] == 16_385
     assert captured["body"]["stream"] is False
     assert captured["body"]["format"]["additionalProperties"] is False
+    assert captured["body"]["format"]["properties"]["observation_ids"]["minItems"] == 1
     assert sent["aggregate_facts"] == facts
     assert set(sent["aggregate_facts"]) == AGGREGATE_FACT_FIELDS
     assert "customer_id" not in captured["body"]["messages"][1]["content"]
@@ -312,6 +320,95 @@ def test_local_model_response_is_schema_and_allowlist_validated(publication, mon
     assert response.status_code == 200
     assert response.json()["status"] == "unavailable"
     assert response.json()["reason"] == "invalid_response"
+
+
+@pytest.mark.parametrize("change", ["switch", "corruption"])
+def test_discard_insight_if_publication_changes_during_inference(publication, monkeypatch, change):
+    root, original = publication
+
+    def choose(**kwargs):
+        if change == "switch":
+            run_pipeline(root, customers=100, seed=2)
+        else:
+            with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+                conn.execute("UPDATE predictions SET churn_probability=churn_probability/2")
+        return {
+            "observation_ids": ["test_cohort_mature"],
+            "next_step": "review_cohort_denominators",
+        }
+
+    monkeypatch.setattr(local_ai, "_request_model", choose)
+    client = TestClient(create_app(root))
+    result = client.post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["status"] == "unavailable"
+    assert result["reason"] == "publication_changed"
+    assert result["observations"] == []
+    assert result["model_version"] is result["next_step"] is None
+    assert original["model_version"] not in json.dumps(result)
+    assert client.get("/ready").status_code == (200 if change == "switch" else 503)
+
+
+@pytest.mark.parametrize("ids", [[], ["test_cohort_mature"] * 2, ["publication_reconciled"] * 3])
+def test_insight_requires_one_or_two_distinct_observations(publication, monkeypatch, ids):
+    root, _ = publication
+    content = json.dumps({"observation_ids": ids, "next_step": "review_cohort_denominators"})
+    _stub_ollama_transport(monkeypatch, json.dumps({"message": {"content": content}}).encode())
+    result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["reason"] == "invalid_response"
+    assert result["observations"] == []
+
+
+def test_loopback_model_cannot_redirect_the_request(publication, monkeypatch):
+    root, _ = publication
+    calls = []
+
+    def redirect(handler, request):
+        calls.append(request.full_url)
+        headers = Message()
+        headers["Location"] = "http://127.0.0.1:11434/other"
+        response = urllib.response.addinfourl(io.BytesIO(), headers, request.full_url, 302)
+        response.msg = "Found"
+        return response
+
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", redirect)
+    result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert calls == ["http://127.0.0.1:11434/api/chat"]
+    assert result["reason"] == "runtime_unavailable"
+
+
+def test_capture_uses_verified_counts_and_only_available_comparisons(publication, monkeypatch):
+    root, manifest = publication
+    client = TestClient(create_app(root))
+    summary = client.get("/api/v1/system-status").json()["quality_summary"]
+
+    def choose(**kwargs):
+        assert "top_decile_capture" in kwargs["observations"]
+        assert "compare_validation_and_holdout" in kwargs["next_steps"]
+        return {
+            "observation_ids": ["top_decile_capture"],
+            "next_step": "compare_validation_and_holdout",
+        }
+
+    monkeypatch.setattr(local_ai, "_request_model", choose)
+    result = client.post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["next_step_id"] == "compare_validation_and_holdout"
+    assert result["observations"][0]["text"] == (
+        f"The {summary['review_capacity']} highest scores include "
+        f"{summary['captured_churners']} of {summary['test_churned']} churners "
+        f"in the synthetic test cohort ({summary['recall_at_10pct']:.1%} recall)."
+    )
+    selection = manifest["selection"]
+    selected = next(
+        row
+        for row in selection["candidates"]
+        if row["candidate"] == selection["selected_candidate"]
+    )
+    assert summary["validation_average_precision"] == selected["average_precision"]
+    with read_connection(root) as conn:
+        legacy = data_quality(conn, active_manifest(conn)).model_copy(
+            update={"validation_average_precision": None}
+        )
+    assert "compare_validation_and_holdout" not in local_ai._next_step_ids(legacy)
 
 
 def test_verified_event_coverage_observation_uses_release_dates(tmp_path, monkeypatch):
