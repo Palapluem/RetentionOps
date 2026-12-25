@@ -8,6 +8,7 @@
 | Artifact/lineage | Model/data/code/config/dependency identity; checksum corruption rejected; serialized model scores reconcile |
 | Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
 | API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected LightGBM consistency, bounds, stable risk sort/pagination, no mixed active version |
+| Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
 | Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
 | Engineering | Ruff, pinned hashed install, dependency audit, tracked-file hygiene, HTTP smoke, clean checkout |
@@ -28,6 +29,17 @@ unverified until actually executed.
 The integrated local checkpoint is recorded in
 [System workspace evidence](evidence/SYSTEM_WORKSPACE_2026-11-07.md). Service liveness is
 independent of score readiness so the operational UI can show a first failed source run.
+
+## Capacity and queue drill
+
+Run `python -m pytest tests/test_review_queue.py` and, after the production web build,
+`npm --prefix apps/web run test:e2e -- tests/review.spec.ts --retries=0`. Check the two
+rapid slider inputs without waiting between them, deep links, keyboard pagination, detail
+focus and mismatched replies. Keep the serialized AI input allowlist in `tests/test_local_ai.py`
+independent of the System schema. The container job checks the first queue page through the
+proxy before a switch, a 409 after the switch and equality after a verified restore. For a
+manual run use the [release-switch procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
+See [ROP-020 evidence](evidence/ROP-020_2026-12-25.md).
 
 ## Optional native model drill
 

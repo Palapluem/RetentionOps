@@ -1,8 +1,8 @@
 # Local smoke UI decisions
 
 Audience: a retention analyst reviewing a synthetic historical risk ranking. The screen's job
-is to connect a model result to its cohort, source and limitations. The Next.js product UI is
-separate planned work.
+is to connect a model result to its cohort, source and limitations. These notes cover the
+original FastAPI smoke page only. For the Next.js workspace see [Analyst UX](ANALYST_UX.md).
 
 Design pass: paper white `#f8fafc`, ink navy `#14283f`, slate `#52647b`, blue `#2359b8`,
 amber `#805000`, pale blue `#eaf1fc`. Use Avenir Next with system sans fallbacks for readable

@@ -8,7 +8,9 @@ passed on synthetic data. The full training lock audit reports [one unpatched Li
 advisory](https://github.com/Palapluem/RetentionOps/issues/27). Keep the dependency and release
 gates open. Neither image isolation nor a successful local rollback closes those gates.
 The [native Ollama browser and release-switch drill](evidence/ROP-019_2026-12-25.md)
-verified the optional review on synthetic data only.
+verified the optional review on synthetic data only. The [capacity and queue drill](evidence/ROP-020_2026-12-25.md)
+checks historical ranking consistency and recovery. Browser checks do not substitute for
+owner UX acceptance, human review or the full dependency gate.
 
 - [ ] Approved source rights, data classification, eligible population and label definition.
 - [ ] Private cloud resources, regional alignment, budget alerts and least-privilege IAM verified.

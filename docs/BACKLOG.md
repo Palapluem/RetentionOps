@@ -14,10 +14,12 @@ evidence, branch and PR before implementation.
 - [Add replayable local event-source ingestion](https://github.com/Palapluem/RetentionOps/issues/10) — [intake PR](https://github.com/Palapluem/RetentionOps/pull/11), separating generation, quality-gated intake and replay.
 - [Add LightGBM candidate comparison and experiment manifest](https://github.com/Palapluem/RetentionOps/issues/14) — [model PR](https://github.com/Palapluem/RetentionOps/pull/15), with validation-only selection and immutable selected-model scores.
 - [Integrate the selected-model API and local system dashboard](https://github.com/Palapluem/RetentionOps/issues/16) — current integration of workspace, source intake and model-publication behavior; combined verification is required.
+- [Audit publication paths and interruptions](https://github.com/Palapluem/RetentionOps/issues/20) — [ROP-015 evidence](evidence/INTERRUPTION_AUDIT_2026-11-08.md). Caught interruptions are recorded. Abrupt termination still needs operator investigation, not an inferred timeout.
 - [Add local privacy-bounded AI insights and data-quality monitoring](https://github.com/Palapluem/RetentionOps/issues/22) — ROP-016; aggregate-only System monitoring and optional local Ollama, with mocked-provider CI and no paid/cloud dependency.
 - [Verify served cohorts and keep local insights aligned with the displayed release](https://github.com/Palapluem/RetentionOps/issues/24) — ROP-017; shared publication checks, visible holdout denominators and release-aware local insight results.
 - [Detect silent publication drift and restore a verified local release](https://github.com/Palapluem/RetentionOps/issues/26) — ROP-018; [clean-checkout and recovery evidence](evidence/ROP-018_2026-12-25.md). The API image excludes the training stack. The full Python audit remains blocked by [LightGBM #27](https://github.com/Palapluem/RetentionOps/issues/27).
 - [Recheck local AI reviews and link to release evidence](https://github.com/Palapluem/RetentionOps/issues/29) — ROP-019; [native Qwen3 test, release switch and mobile checks](evidence/ROP-019_2026-12-25.md).
+- [Redesign the workspace around review capacity](https://github.com/Palapluem/RetentionOps/issues/31) — ROP-020; [ranked cohort, keyboard review and restore drill](evidence/ROP-020_2026-12-25.md). Owner UX acceptance and human review remain open.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage
