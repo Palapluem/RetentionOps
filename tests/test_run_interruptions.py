@@ -35,6 +35,65 @@ def test_failed_directory_creation_does_not_create_database(tmp_path, monkeypatc
     assert not (root / "artifacts" / "serving.sqlite").exists()
 
 
+def test_ignored_attempt_start_prevents_source_output(publication, monkeypatch, capsys):
+    root, _ = publication
+    output = root / "incoming.jsonl"
+    client = TestClient(create_app(root))
+    history = client.get("/api/v1/jobs").json()
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute("""CREATE TRIGGER skip_start BEFORE INSERT ON pipeline_runs
+                        BEGIN SELECT RAISE(IGNORE); END""")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["retentionops", "generate-events", "--root", str(root), "--output", str(output)],
+    )
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+    assert not output.exists()
+    assert capsys.readouterr().out == ""
+    assert client.get("/api/v1/jobs").json() == history
+
+
+def test_source_completion_does_not_recreate_a_missing_database(tmp_path):
+    database = tmp_path / "artifacts/serving.sqlite"
+    with pytest.raises(sqlite3.OperationalError), tracked_run(tmp_path, "source-intake") as run_id:
+        database.rename(tmp_path / "original.sqlite")
+        complete_source_stage(tmp_path, run_id, 1)
+    assert (tmp_path / "original.sqlite").is_file()
+    assert not database.exists()
+
+
+def test_source_completion_cannot_finish_a_model_or_already_finished_attempt(tmp_path):
+    with tracked_run(tmp_path, "events") as run_id:
+        with pytest.raises(ValueError, match="running source stage"):
+            complete_source_stage(tmp_path, run_id, 5)
+    with tracked_run(tmp_path, "source-intake") as run_id:
+        complete_source_stage(tmp_path, run_id, 5)
+        with pytest.raises(ValueError, match="running source stage"):
+            complete_source_stage(tmp_path, run_id, 10)
+    jobs = TestClient(create_app(tmp_path)).get("/api/v1/jobs").json()
+    assert jobs["items"][0]["output_rows"] == 5
+    assert jobs["unfinished"]["oldest_mode"] == "events"
+
+
+def test_ignored_failure_update_leaves_a_visible_unfinished_attempt(tmp_path, caplog):
+    failure = ValueError("invalid synthetic input")
+    with pytest.raises(ValueError) as raised, tracked_run(tmp_path, "source-intake") as run_id:
+        with sqlite3.connect(tmp_path / "artifacts/serving.sqlite") as conn:
+            conn.execute("""CREATE TRIGGER skip_failure BEFORE UPDATE ON pipeline_runs
+                            WHEN NEW.state='failed' BEGIN SELECT RAISE(IGNORE); END""")
+        raise failure
+    assert raised.value is failure
+    assert "Could not persist failed job status" in caplog.text
+    with tracked_run(tmp_path, "source-intake") as retry:
+        complete_source_stage(tmp_path, retry, 5)
+    jobs = TestClient(create_app(tmp_path)).get("/api/v1/jobs").json()
+    assert jobs["unfinished"]["oldest_run_id"] == run_id
+    assert jobs["items"][0]["state"] == "succeeded"
+
+
 def test_failure_report_path_error_does_not_mask_original_error(tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir()

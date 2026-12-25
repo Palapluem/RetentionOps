@@ -32,6 +32,20 @@ The integrated local checkpoint is recorded in
 [System workspace evidence](evidence/SYSTEM_WORKSPACE_2026-11-07.md). Service liveness is
 independent of score readiness so the operational UI can show a first failed source run.
 
+## Source attempt and retry drill
+
+Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.
+The retry tests run the CLI in a subprocess and start Uvicorn on an ephemeral loopback port.
+SQLite triggers in the temporary root skip the success update after generation or intake.
+Check that the CLI refuses success, preserves the output and records the next attempt
+separately. The HTTP checks compare the active scores across failure and replay.
+[Reproduction and results](evidence/ROP-023_2026-12-26.md).
+
+CI verifies the event publication over HTTP before auditing the Python locks. Once the audit
+tools are installed, both audit steps run even if a prior check failed, unless the run is
+cancelled. Either audit can fail the Python job. A passing cloud lock does not clear a finding
+in the default lock.
+
 ## Capacity and queue drill
 
 Run `python -m pytest tests/test_review_queue.py` and, after the production web build,

@@ -21,7 +21,9 @@ jobs:
           cache-dependency-path: |
             requirements.lock
             requirements-cloud.lock
-      - run: python -m pip install --require-hashes -r requirements.lock
+      - name: Install Python dependencies and audit tooling
+        id: install_tools
+        run: python -m pip install --require-hashes -r requirements.lock
       - run: python -m pip install --require-hashes -r requirements-cloud.lock
       - run: python -m pip install --no-deps --no-build-isolation -e .
       - run: bash scripts/local_smoke.sh
@@ -29,15 +31,31 @@ jobs:
         run: |
           python scripts/export_contracts.py
           git diff --exit-code -- contracts apps/web/lib/schema.d.ts
-      - run: python -m pip_audit -r requirements.lock --require-hashes --disable-pip
-      - run: python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip
       - name: Verify API over HTTP
         run: |
           python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000 &
           api_pid=$!
           trap 'kill "$api_pid"' EXIT
-          curl --retry 10 --retry-delay 1 --retry-connrefused --fail http://127.0.0.1:8000/ready
-          curl --fail 'http://127.0.0.1:8000/api/v1/risk?limit=5'
+          curl --retry 10 --retry-delay 1 --retry-connrefused --max-time 15 --fail http://127.0.0.1:8000/ready
+          python - <<'PY'
+          import json, urllib.request
+          def get(path):
+              with urllib.request.urlopen('http://127.0.0.1:8000' + path, timeout=10) as response:
+                  return json.load(response)
+          status = get('/api/v1/system-status')
+          risk = get('/api/v1/risk?limit=5')
+          assert status['publication_state'] == 'ready'
+          assert status['quality_summary']['source_kind'] == 'event_derived'
+          assert get('/ready')['model_version'] == status['active_release']['model_version'] == risk['model_version']
+          assert risk['total'] == status['scored_customers'] and len(risk['items']) == 5
+          PY
+      # Keep both audits blocking in this job, even when another check has failed.
+      - name: Audit default Python lock
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: python -m pip_audit -r requirements.lock --require-hashes --disable-pip
+      - name: Audit optional cloud lock
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip
   container:
     name: Container synthetic E2E
     runs-on: ubuntu-latest
