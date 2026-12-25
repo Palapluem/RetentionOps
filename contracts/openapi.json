@@ -726,6 +726,19 @@
             "minimum": 0.0,
             "title": "Test Churn Rate"
           },
+          "validation_average_precision": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Average Precision"
+          },
           "test_average_precision": {
             "type": "number",
             "maximum": 1.0,
@@ -788,6 +801,7 @@
           "test_cohort_rows",
           "test_churned",
           "test_churn_rate",
+          "validation_average_precision",
           "test_average_precision",
           "baseline_average_precision",
           "test_brier",
@@ -842,6 +856,7 @@
               "model_above_baseline",
               "model_not_above_baseline",
               "test_cohort_mature",
+              "top_decile_capture",
               "exclusions_present"
             ],
             "title": "Id"
@@ -977,8 +992,24 @@
               "$ref": "#/components/schemas/InsightObservation"
             },
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 2,
             "title": "Observations"
+          },
+          "next_step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "review_cohort_denominators",
+                  "compare_validation_and_holdout",
+                  "confirm_source_watermark"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step Id"
           },
           "next_step": {
             "anyOf": [
@@ -998,6 +1029,7 @@
                 "enum": [
                   "no_publication",
                   "publication_unavailable",
+                  "publication_changed",
                   "runtime_unavailable",
                   "model_not_installed",
                   "timeout",
@@ -1023,6 +1055,7 @@
           "source_release_id",
           "model_version",
           "score_cutoff",
+          "next_step_id",
           "next_step",
           "reason"
         ],

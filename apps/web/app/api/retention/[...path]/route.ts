@@ -67,7 +67,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
     // Discard caller input: the API builds its prompt from its own allowlisted aggregates.
     const response = await fetch(target, {
       method: "POST",
-      body: "{}",
+      redirect: "error",
       headers: { "X-RetentionOps-Local-Insight": "generate" },
       cache: "no-store",
       signal: AbortSignal.timeout(50_000),

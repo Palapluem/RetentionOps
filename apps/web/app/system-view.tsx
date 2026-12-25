@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useState } from "react";
 import {
-  createLocalInsight,
-  type LocalInsight,
+  type DataQualitySummary,
   number,
   percent,
   readData,
@@ -12,6 +11,7 @@ import {
   shortDate,
   timestamp,
 } from "../lib/data";
+import { InsightPanel } from "./insight-panel";
 import { Frame, RunHistoryTable } from "./workspace";
 
 type LoadState =
@@ -19,25 +19,42 @@ type LoadState =
   | { kind: "error"; message: string }
   | { kind: "ready"; data: SystemData; signal: AbortSignal };
 
-type InsightState =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "stale" }
-  | { kind: "error"; message: string }
-  | { kind: "result"; data: LocalInsight };
-
-const insightReason: Record<NonNullable<LocalInsight["reason"]>, string> = {
-  no_publication: "Publish a local synthetic release before requesting an insight.",
-  publication_unavailable:
-    "The active publication could not be verified. Check System status first.",
-  runtime_unavailable: "The local Ollama runtime is not responding. The dashboard is unaffected.",
-  model_not_installed: "The configured model is not installed in the local Ollama runtime.",
-  timeout: "Local inference took too long. Retry after checking the Ollama runtime.",
-  runtime_busy: "Another local insight is being generated. Wait for it to finish.",
-  rate_limited: "Wait 10 seconds between local insight requests, then retry.",
-  invalid_response: "The local model returned an unsupported response. No insight was shown.",
-  unsafe_runtime_url: "The configured model endpoint is outside the approved local boundary.",
-};
+function PrecisionComparison({ quality }: { quality: DataQualitySummary }) {
+  const rows = [
+    { name: "Validation", value: quality.validation_average_precision },
+    { name: "Test", value: quality.test_average_precision },
+    { name: "Test prior", value: quality.baseline_average_precision },
+  ];
+  return (
+    <section
+      id="model-evidence"
+      className="precision-comparison"
+      aria-label="Average precision comparison"
+      tabIndex={-1}
+    >
+      <div>
+        <h3>Average precision</h3>
+        <p className="caption">
+          Validation guides model selection. Test compares the frozen model with a constant prior.
+          Scale: 0 to 1.
+        </p>
+      </div>
+      <dl>
+        {rows.map(({ name, value }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>
+              <span aria-hidden="true">
+                <span style={{ width: `${(value ?? 0) * 100}%` }} />
+              </span>
+              {value?.toFixed(3) ?? "N/A"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 const artifactLabels: Record<SystemData["model_artifact_state"], string> = {
   not_published: "Awaiting publication",
@@ -49,8 +66,13 @@ const artifactLabels: Record<SystemData["model_artifact_state"], string> = {
 
 function ScrollableTable({ children }: { children: ReactNode }) {
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflowing tables require a keyboard focus target, verified by browser tests.
-    <section className="table-scroll" aria-label="Mature cohort denominators table" tabIndex={0}>
+    <section
+      id="cohort-evidence"
+      className="table-scroll"
+      aria-label="Mature cohort denominators table"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the table.
+      tabIndex={0}
+    >
       {children}
     </section>
   );
@@ -63,7 +85,6 @@ export default function SystemView() {
 
 function SystemContent({ refresh }: { refresh: () => void }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [insight, setInsight] = useState<InsightState>({ kind: "idle" });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,44 +159,22 @@ function SystemContent({ refresh }: { refresh: () => void }) {
     { name: "Read API", value: "Responding" },
   ];
 
-  const requestInsight = async () => {
-    if (!quality) return;
-    setInsight({ kind: "loading" });
-    try {
-      const result = await createLocalInsight(signal);
-      if (signal.aborted) return;
-      if (
-        result.status === "ready" &&
-        (result.model_version !== quality.model_version ||
-          result.source_release_id !== quality.source_release_id ||
-          result.score_cutoff !== quality.score_cutoff)
-      ) {
-        setInsight({ kind: "stale" });
-        return;
-      }
-      setInsight({ kind: "result", data: result });
-    } catch (error) {
-      if (signal.aborted) return;
-      setInsight({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Local insight is unavailable.",
-      });
-    }
-  };
-
   return (
     <Frame view="system" refresh={refresh} cutoff={quality?.score_cutoff}>
-      <section className="panel system-summary" aria-label="Local system state">
-        <div>
-          <span className={`badge ${ready && !attention ? "low" : empty ? "neutral" : "watch"}`}>
-            {attention
-              ? "Attention"
-              : ready
-                ? "Serving"
-                : empty
-                  ? "Awaiting first publication"
-                  : "Unavailable"}
-          </span>
+      <div className="panel system-briefing">
+        <section className="system-summary" aria-label="Local system state">
+          <div className="briefing-heading">
+            <span className={`badge ${ready && !attention ? "low" : empty ? "neutral" : "watch"}`}>
+              {attention
+                ? "Attention"
+                : ready
+                  ? "Serving"
+                  : empty
+                    ? "Awaiting first publication"
+                    : "Unavailable"}
+            </span>
+            <span className="caption">Checked {timestamp(data.observed_at)}</span>
+          </div>
           <h2>
             {ready
               ? "The active release is serving"
@@ -183,7 +182,25 @@ function SystemContent({ refresh }: { refresh: () => void }) {
                 ? "Publish the first local release"
                 : "Check the active publication"}
           </h2>
-          <p>{data.message}</p>
+          <p>
+            {active && quality
+              ? `${number(quality.scored_rows)} scored subscribers · ${active.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression"} · Release …${active.model_version.slice(-10)}`
+              : data.message}
+          </p>
+          {ready && data.model_artifact_state !== "verified" && (
+            <p className="system-notice">
+              {artifactLabels[data.model_artifact_state]}. Scores remain readable. Check the model
+              files before restoring this release.
+            </p>
+          )}
+          {!ready && (
+            <p className="operator-hint">
+              {empty
+                ? "From the demo root, run "
+                : "Preserve the data root. Inspect restore candidates with "}
+              <code>{empty ? "retentionops events" : "retentionops releases"}</code>, then refresh.
+            </p>
+          )}
           {latest?.state === "failed" && (ready || empty) && (
             <p className="system-notice">
               {ready
@@ -191,13 +208,19 @@ function SystemContent({ refresh }: { refresh: () => void }) {
                 : "The latest attempt failed. Check the pipeline history below before retrying."}
             </p>
           )}
-        </div>
-        <div className="system-observed">
-          <span>Checked</span>
-          <strong>{timestamp(data.observed_at)}</strong>
-          <span>Local synthetic environment</span>
-        </div>
-      </section>
+          <div className="briefing-actions">
+            {ready && (
+              <a className="text-link" href="#release-evidence">
+                Check release
+              </a>
+            )}
+            <a className="text-link" href="#pipeline-attempts">
+              View attempts
+            </a>
+          </div>
+        </section>
+        <InsightPanel quality={quality} signal={signal} refresh={refresh} />
+      </div>
 
       <ol className="system-flow" aria-label="Local pipeline stages">
         {stages.map((stage, index) => (
@@ -209,8 +232,8 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         ))}
       </ol>
 
-      <div className="two-column">
-        <section className="panel">
+      <div className="two-column system-lineage">
+        <section className="panel" id="release-evidence" tabIndex={-1}>
           <div className="section-heading">
             <h2>Active release</h2>
             {active && (
@@ -289,7 +312,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
             </details>
           )}
         </section>
-        <section className="panel source-truth">
+        <section className="panel source-truth" id="source-evidence" tabIndex={-1}>
           <div className="section-heading">
             <h2>Source ground truth</h2>
             <span className="badge synthetic">Simulated labels</span>
@@ -335,6 +358,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         </div>
         {quality ? (
           <>
+            <PrecisionComparison quality={quality} />
             <dl className="quality-metrics">
               <div>
                 <dt>Source path</dt>
@@ -367,10 +391,11 @@ function SystemContent({ refresh }: { refresh: () => void }) {
                 </dd>
               </div>
               <div>
-                <dt>Test average precision</dt>
-                <dd>{quality.test_average_precision.toFixed(3)}</dd>
+                <dt>Observed test churn</dt>
+                <dd>{percent(quality.test_churn_rate)}</dd>
                 <dd className="quality-detail">
-                  Constant-prior reference {quality.baseline_average_precision.toFixed(3)}
+                  {number(quality.test_churned)} of {number(quality.test_cohort_rows)} eligible
+                  subscribers
                 </dd>
               </div>
               <div>
@@ -432,84 +457,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         )}
       </section>
 
-      <section className="panel local-insight" aria-labelledby="local-insight-heading">
-        <div className="section-heading">
-          <div>
-            <h2 id="local-insight-heading">Optional local AI insight</h2>
-            <p className="caption">
-              Ollama selects from verified aggregate observations. No customer-level records or
-              free-text prompt are sent.
-            </p>
-          </div>
-          <span className="badge neutral">Local model · no API key</span>
-        </div>
-        <button
-          type="button"
-          className="button primary"
-          onClick={insight.kind === "stale" ? refresh : requestInsight}
-          disabled={!quality || insight.kind === "loading"}
-        >
-          {insight.kind === "stale"
-            ? "Refresh dashboard"
-            : insight.kind === "loading"
-              ? "Generating locally…"
-              : "Generate insight"}
-        </button>
-        {insight.kind === "stale" && (
-          <p className="system-warning insight-status" role="alert">
-            The insight belongs to a different release. Refresh the dashboard before trying again.
-          </p>
-        )}
-        {insight.kind === "idle" && (
-          <p className="caption insight-status">
-            {quality
-              ? "This runs only when requested. Install the configured local model to enable it."
-              : "A verified publication is required to generate an insight."}
-          </p>
-        )}
-        {insight.kind === "loading" && (
-          <p className="caption insight-status" role="status" aria-live="polite">
-            Asking the local model to select evidence-based observations…
-          </p>
-        )}
-        {insight.kind === "error" && (
-          <p className="system-warning insight-status" role="alert">
-            {insight.message}
-          </p>
-        )}
-        {insight.kind === "result" &&
-          insight.data.status === "unavailable" &&
-          insight.data.reason && (
-            <p className="insight-status" role="status" aria-live="polite">
-              {insightReason[insight.data.reason]}
-            </p>
-          )}
-        {insight.kind === "result" && insight.data.status === "ready" && (
-          <div className="insight-result" role="status" aria-live="polite">
-            <ul>
-              {(insight.data.observations ?? []).map((observation) => (
-                <li key={observation.id}>{observation.text}</li>
-              ))}
-            </ul>
-            {insight.data.next_step && (
-              <p>
-                <strong>Suggested next check:</strong> {insight.data.next_step}
-              </p>
-            )}
-            <p className="caption">
-              Advisory only · {insight.data.model} · cutoff{" "}
-              {insight.data.score_cutoff ? shortDate(insight.data.score_cutoff) : "unknown"} ·
-              release <code>{insight.data.model_version}</code>
-            </p>
-            <p className="caption">
-              The local model chooses approved observations; RetentionOps renders their verified
-              values. No causal, ROI, or live-performance claim is produced.
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
+      <section className="panel" id="pipeline-attempts" tabIndex={-1}>
         <div className="section-heading">
           <h2>Pipeline attempts</h2>
           <span className="subtle-label">Latest 10 recorded stage attempts</span>

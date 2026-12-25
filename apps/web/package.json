@@ -13,7 +13,8 @@
     "format": "biome check --write .",
     "typecheck": "next typegen && tsc --noEmit",
     "generate:types": "python ../../scripts/export_contracts.py",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:ai:local": "RETENTIONOPS_LIVE_AI=1 playwright test"
   },
   "dependencies": {
     "next": "16.4.5",
@@ -23,7 +24,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",
     "@biomejs/biome": "2.6.4",
-    "@playwright/test": "1.64.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
