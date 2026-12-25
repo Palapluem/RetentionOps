@@ -22,6 +22,7 @@ evidence, branch and PR before implementation.
 - [Redesign the workspace around review capacity](https://github.com/Palapluem/RetentionOps/issues/31) — ROP-020; [ranked cohort, keyboard review and restore drill](evidence/ROP-020_2026-12-25.md). Owner UX acceptance and human review remain open.
 - [Keep unfinished attempts visible beyond the latest ten](https://github.com/Palapluem/RetentionOps/issues/33) — ROP-021; [abrupt stop followed by ten successful source stages](evidence/ROP-021_2026-12-25.md). No automatic stale-run resolution.
 - [Integrate optional GCS/BigQuery adapters with current release and recovery behavior](https://github.com/Palapluem/RetentionOps/issues/35) — ROP-022; synthetic-only, fake-client verification, cloud SDKs remain optional, and no real cloud readiness is claimed.
+- [Reject missing run transitions and verify source retry](https://github.com/Palapluem/RetentionOps/issues/37) — ROP-023; [CLI and HTTP retry drill](evidence/ROP-023_2026-12-26.md). Both lock audits remain blocking.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

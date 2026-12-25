@@ -129,6 +129,15 @@ Source-stage success is recorded after file output or intake validation/publicat
 Filesystem output and the run-history database have separate commit boundaries; an existing
 source output does not prove that its attempt status was persisted. Source stages leave the
 active model release unchanged.
+
+If the CLI reports **Source completion was not recorded**, it exits with code 1 even if the
+file or immutable source release already exists. Check `/api/v1/jobs` and the output before
+retrying. If the database is missing, stop and recover the intended root first. If an attempt
+has no finish, [investigate it](#investigate-an-unfinished-attempt) before starting another
+writer. With a healthy root and no writer, repeat the same command with unchanged input,
+seed, source ID and watermark as applicable. An exact replay reuses the output and records a
+new attempt. It does not replace the prior attempt. See the [retry drill](evidence/ROP-023_2026-12-26.md).
+
 Generation creates an output without replacing an existing file: exact-byte replay of an
 ordinary file is accepted, while different bytes, symlinks and managed release locations are
 rejected. A leading `~` is expanded consistently for validation and writing; the final
