@@ -1,8 +1,9 @@
 # RetentionOps
 
-Customer churn intelligence with traceable events, point-in-time features, temporal model
-selection and a Next.js analyst workspace. **Local synthetic implementation under development.
-GCP deployment, KKBox access, production authentication and v0.1.0 release gates remain open.**
+Customer churn intelligence with traceable event features, temporal model selection and a
+Next.js analyst workspace. **Local synthetic implementation under development.** The optional
+GCS/BigQuery adapter is fake-client tested only. GCP deployment, real-data access, production
+authentication and release gates remain open. No cloud resources have been provisioned.
 
 ```text
 Synthetic JSONL → staged validation → immutable source release
@@ -137,6 +138,15 @@ scored customers. See [operation boundaries](docs/OPERATIONS.md).
 
 ## Run manually
 
+### Optional GCS/BigQuery adapter
+
+An explicit `retentionops publish-gcp` command can upload a validated synthetic source and
+load a bronze artifact into existing private/versioned GCS and BigQuery resources. Install the
+separate hash-locked SDK set only for an approved run. The command requires explicit upload and
+query byte caps; it is never called by local training, API or UI startup and does not provision
+resources. No GCP account/project or real cloud job has been verified. See the
+[cloud ingestion contract](docs/CLOUD_INGESTION.md) and [resource approval gate](docs/CLOUD_ONBOARDING_TH.md).
+
 Python 3.11 and Node.js 24+ are the supported baselines (macOS Node 26 and container/CI
 Node 24 are checked). Choose an available port if the Compose environment is running.
 
@@ -175,6 +185,8 @@ source .venv/bin/activate
 RETENTIONOPS_ROOT="$(mktemp -d)" bash scripts/local_smoke.sh
 python scripts/export_contracts.py
 python -m pip_audit -r requirements.lock --require-hashes --disable-pip
+python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip
+python scripts/check_repository.py
 npm --prefix apps/web ci
 npm --prefix apps/web run lint
 npm --prefix apps/web run typecheck
@@ -214,8 +226,20 @@ constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest
 - [Integrated System dashboard and bootstrap evidence](docs/evidence/SYSTEM_WORKSPACE_2026-11-07.md)
 - [Testing](docs/TESTING.md), [risks](docs/RISK_REGISTER.md), [release gates](docs/RELEASE_AUDIT.md)
 
-The owner has not created a GCP account. No cloud resources, billing, IAM or public
-exposure were changed. SQLite serving and private service identity must be adapted and
-tested before cloud deployment. Real-data access needs a verified rights
-and label review. The original Execution Kit, raw data, model binaries, databases and secrets
+## Understand and extend
+
+- [Product scope and implementation status](docs/PRD.md)
+- [Implemented and target architecture](docs/ARCHITECTURE.md)
+- [Data, label and license contracts](docs/DATA_CONTRACT.md)
+- [ML evaluation protocol](docs/ML_EVALUATION.md)
+- [Decisions and alternatives](docs/DECISIONS.md)
+- [Thai learning log](docs/LEARNING_LOG_TH.md)
+- [Testing strategy](docs/TESTING.md), [risk register](docs/RISK_REGISTER.md)
+- [Release gates](docs/RELEASE_AUDIT.md), [backlog](docs/BACKLOG.md)
+- [Local source-intake and replay evidence](docs/evidence/source_intake_2026-11-03.json)
+- [Optional GCS/BigQuery ingestion contract and limits](docs/CLOUD_INGESTION.md)
+
+The owner has not approved a GCP project, billing, IAM or public exposure. Real-data access
+needs a verified rights and label review; SQLite serving and service identity need adaptation
+before deployment. The original Execution Kit, raw data, model binaries, databases and secrets
 are excluded from Git; Docker build contexts exclude the kit and generated data.
