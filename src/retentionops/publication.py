@@ -103,6 +103,21 @@ class RunInfo(Contract):
     error_type: str | None
 
 
+class UnfinishedAttempts(Contract):
+    """Recorded starts without a finish, not a count of live processes."""
+
+    count: Annotated[int, Field(ge=1)]
+    oldest_run_id: str
+    oldest_mode: str
+    oldest_started_at: datetime
+
+
+class JobPage(Contract):
+    publication_present: bool
+    items: list[RunInfo]
+    unfinished: UnfinishedAttempts | None
+
+
 class ModelStatus(Contract):
     data_mode: Literal["SYNTHETIC"] = "SYNTHETIC"
     model_version: str
@@ -125,6 +140,7 @@ class ModelStatus(Contract):
     features: list[str]
     limitations: list[str]
     runs: list[RunInfo]
+    unfinished: UnfinishedAttempts | None
 
 
 @dataclass(frozen=True)
@@ -136,12 +152,12 @@ class Publication:
 
 
 def verified_publication(
-    conn: sqlite3.Connection, manifest: dict, runs: list[RunInfo]
+    conn: sqlite3.Connection, manifest: dict, history: JobPage | None = None
 ) -> Publication:
     facts = verify_release(conn, manifest)
     cohorts = _cohorts(manifest, facts)
     summary = _overview(manifest, facts)
-    status = _model_status(manifest, facts.selection, runs)
+    status = _model_status(manifest, facts.selection, history)
     return Publication(
         overview=summary,
         cohorts=cohorts,
@@ -195,7 +211,7 @@ def _cohorts(manifest, facts: ReleaseFacts):
     )
 
 
-def _model_status(manifest, selection, runs):
+def _model_status(manifest, selection, history: JobPage | None):
     events = manifest["source"].get("events", {})
     candidate = selection.get("selected_candidate", "logistic_regression")
     selected_result = next(
@@ -222,7 +238,8 @@ def _model_status(manifest, selection, runs):
         quality=manifest["source"].get("quality", {}),
         features=manifest["features"],
         limitations=manifest["limitations"],
-        runs=runs,
+        runs=history.items if history else [],
+        unfinished=history.unfinished if history else None,
     )
 
 

@@ -39,6 +39,7 @@ class SystemStatus(Contract):
     source_truth: SourceTruth
     infrastructure: LocalInfrastructure
     runs: list[RunInfo]
+    unfinished: serving.UnfinishedAttempts | None
 
 
 def model_artifact_state(root: Path, release: ModelStatus) -> str:
@@ -61,15 +62,14 @@ def inspect_system(root: Path) -> SystemStatus:
     active = None
     overview = None
     quality_summary = None
-    runs = []
+    history = None
     path = root / "artifacts" / "serving.sqlite"
     if path.exists():
         try:
             with read_connection(root) as conn:
                 history = serving.jobs(conn)
-                runs = history.items
                 if history.publication_present:
-                    release = serving.publication(conn, runs=runs)
+                    release = serving.publication(conn, history=history)
                     overview = release.overview
                     active = release.status
                     quality_summary = release.quality
@@ -94,8 +94,16 @@ def inspect_system(root: Path) -> SystemStatus:
 
     messages = {
         "ready": "The active release reconciles with its materialized scores and features.",
-        "empty": "Run the synthetic event pipeline to publish the first release.",
-        "unavailable": "The publication could not be verified. Inspect the local pipeline and retry.",
+        "empty": (
+            "An attempt has no recorded finish. Check the process before retrying."
+            if history and history.unfinished
+            else "Run the synthetic event pipeline to publish the first release."
+        ),
+        "unavailable": (
+            "The publication could not be verified. Inspect the local pipeline and retry."
+            if history
+            else "Could not read pipeline history. Check score readiness separately."
+        ),
     }
     return SystemStatus(
         observed_at=datetime.now(UTC),
@@ -114,5 +122,6 @@ def inspect_system(root: Path) -> SystemStatus:
         ),
         source_truth=SourceTruth(label_definition=label),
         infrastructure=LocalInfrastructure(),
-        runs=runs,
+        runs=history.items if history else [],
+        unfinished=history.unfinished if history else None,
     )

@@ -428,6 +428,107 @@ test("a mocked running attempt is presented as a recorded state on both views", 
   }
 });
 
+test("an older unfinished attempt stays inspectable after ten newer successes", async ({
+  page,
+  request,
+}) => {
+  const actual: SystemData = await (await request.get("/api/retention/system-status")).json();
+  const workspace = await (await request.get("/api/retention/workspace")).json();
+  const runs = Array.from({ length: 10 }, (_, index) => ({
+    ...actual.runs[0],
+    run_id: `completed-${index}`,
+  }));
+  const unfinished = {
+    count: 2,
+    oldest_run_id: "8e92da42-8194-4a3c-adf8-9c2cbb736de1",
+    oldest_mode: "source-intake",
+    oldest_started_at: "2026-10-01T00:00:00Z",
+  };
+  await page.route("**/api/retention/system-status", (route) =>
+    route.fulfill({ json: { ...actual, runs, unfinished } }),
+  );
+  await page.route("**/api/retention/workspace*", (route) =>
+    route.fulfill({ json: { ...workspace, status: { ...workspace.status, runs, unfinished } } }),
+  );
+  for (const path of ["/", "/status"]) {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto(path);
+    const notice = page.locator("details.unfinished");
+    await expect(notice.locator("summary")).toContainText("2 attempts have no recorded finish");
+    await notice.locator("summary").press("Enter");
+    await expect(notice).toContainText("Source intake");
+    await expect(notice).toContainText("1 Oct 2026, 07:00 ICT");
+    await expect(notice.getByText(unfinished.oldest_run_id, { exact: true })).toBeVisible();
+    await expect(notice).toContainText("Check the process before retrying");
+    await expect(page.locator(".run-table tbody tr")).toHaveCount(10);
+    await expect(page.locator(".run-table")).not.toContainText("running");
+    const table = page.locator(".run-table");
+    await expect(table.getByRole("columnheader")).toHaveText(["Pipeline", "State"]);
+    await expect(table.locator(".run-meta").first()).toBeVisible();
+    await expect(table.locator("tbody tr").first()).toContainText("150 rows");
+    const scrollArea = page.getByRole("region", {
+      name: /System pipeline attempts|Pipeline run history/,
+    });
+    expect(await scrollArea.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
+  await page.unroute("**/api/retention/workspace*");
+  await page.getByRole("button", { name: "Refresh view" }).click();
+  await expect(page.locator(".run-table tbody tr")).toHaveCount(workspace.status.runs.length);
+  await expect(page.locator("details.unfinished")).toHaveCount(0);
+});
+
+test("an unfinished first attempt does not prompt a second writer", async ({ page, request }) => {
+  const actual: SystemData = await (await request.get("/api/retention/system-status")).json();
+  const unfinished = {
+    count: 1,
+    oldest_run_id: "interrupted-run",
+    oldest_mode: "events",
+    oldest_started_at: actual.observed_at,
+  };
+  const runs = [
+    {
+      ...failedAttempt(actual.observed_at),
+      state: "running",
+      run_id: unfinished.oldest_run_id,
+      mode: unfinished.oldest_mode,
+      finished_at: null,
+      error_type: null,
+      elapsed_seconds: null,
+    },
+  ];
+  await page.route("**/api/retention/system-status", (route) =>
+    route.fulfill({
+      json: {
+        ...actual,
+        publication_state: "empty",
+        active_release: null,
+        quality_summary: null,
+        model_artifact_state: "not_published",
+        runs,
+        unfinished,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/");
+  await expect(page.getByText(/1 attempt has no recorded finish/)).toBeVisible();
+  await expect(page.getByText("running (last recorded)")).toBeVisible();
+  await expect(page.getByText("Duration not recorded")).toBeVisible();
+  await expect(page.getByText("retentionops events", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await page.route("**/api/retention/workspace*", (route) =>
+    route.fulfill({ status: 503, json: { detail: "No valid publication." } }),
+  );
+  await page.route("**/api/retention/jobs", (route) =>
+    route.fulfill({ json: { publication_present: false, items: runs, unfinished } }),
+  );
+  await page.goto("/status");
+  await page.locator("details.unfinished summary").click();
+  await expect(page.getByText(unfinished.oldest_run_id, { exact: true })).toBeVisible();
+});
+
 test("system error can be retried against the actual API", async ({ page }) => {
   await page.route("**/api/retention/system-status", (route) =>
     route.fulfill({

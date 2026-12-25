@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from retentionops import cli, pipeline, storage
 from retentionops.api import create_app
-from retentionops.runs import tracked_run
+from retentionops.runs import complete_source_stage, tracked_run
 
 
 def test_failed_directory_creation_does_not_create_database(tmp_path, monkeypatch):
@@ -301,3 +301,105 @@ with tracked_run(Path(sys.argv[1]), "source-generation") as run_id:
     assert status["runs"][0]["state"] == "running"
     assert status["runs"][0]["finished_at"] is None
     assert status["runs"][0]["error_type"] is None
+    started_at = status["runs"][0]["started_at"]
+
+    for _ in range(10):
+        with tracked_run(root, "source-generation") as newer:
+            complete_source_stage(root, newer, 150)
+    database = root / "artifacts/serving.sqlite"
+    before = database.read_bytes()
+    jobs = client.get("/api/v1/jobs").json()
+    status = client.get("/api/v1/system-status").json()
+    model = client.get("/api/v1/model-status").json()
+    workspace = client.get("/api/v1/workspace").json()
+    assert len(jobs["items"]) == 10
+    assert jobs["items"] == status["runs"] == model["runs"]
+    assert all(item["state"] == "succeeded" for item in jobs["items"])
+    expected = {
+        "count": 1,
+        "oldest_run_id": run_id,
+        "oldest_mode": "source-generation",
+        "oldest_started_at": started_at,
+    }
+    for report in (jobs, status, status["active_release"], model, workspace["status"]):
+        assert report["unfinished"] == expected
+    assert client.get("/ready").json()["model_version"] == manifest["model_version"]
+    assert database.read_bytes() == before
+
+
+def test_unfinished_attempts_before_first_publication_clear_only_on_recorded_finish(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    with tracked_run(tmp_path, "source-generation") as run_id:
+        status = client.get("/api/v1/system-status").json()
+        assert status["publication_state"] == "empty"
+        assert "before retrying" in status["message"]
+        assert status["unfinished"]["oldest_run_id"] == run_id
+        assert client.get("/api/v1/jobs").json()["unfinished"] == status["unfinished"]
+        assert client.get("/ready").status_code == 503
+        complete_source_stage(tmp_path, run_id, 150)
+    with pytest.raises(KeyboardInterrupt), tracked_run(tmp_path, "source-intake"):
+        raise KeyboardInterrupt
+    assert client.get("/api/v1/jobs").json()["unfinished"] is None
+    assert client.get("/api/v1/system-status").json()["unfinished"] is None
+
+
+def test_unfinished_summary_is_bounded_and_independent_of_a_broken_publication(publication):
+    root, manifest = publication
+    database = root / "artifacts/serving.sqlite"
+    with sqlite3.connect(database) as conn:
+        # Identical timestamps: the oldest ID, not the first inserted, must break the tie.
+        conn.executemany(
+            "INSERT INTO pipeline_runs(run_id,mode,state,started_at) "
+            "VALUES (?, 'source-intake', 'running', '2026-01-02T03:04:05+00:00')",
+            [(f"attempt-{i:03}",) for i in reversed(range(25))],
+        )
+        conn.execute("DELETE FROM predictions WHERE model_version=?", (manifest["model_version"],))
+    client = TestClient(create_app(root))
+    status = client.get("/api/v1/system-status").json()
+    assert status["publication_state"] == "unavailable"
+    assert status["quality_summary"] is None
+    assert len(status["runs"]) == 10
+    assert status["unfinished"] == {
+        "count": 25,
+        "oldest_run_id": "attempt-000",
+        "oldest_mode": "source-intake",
+        "oldest_started_at": "2026-01-02T03:04:05Z",
+    }
+    assert client.get("/api/v1/jobs").json()["unfinished"] == status["unfinished"]
+    assert client.get("/ready").status_code == 503
+
+
+def test_invalid_old_attempt_cannot_block_verified_score_only_reads(publication):
+    root, manifest = publication
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute(
+            "INSERT INTO pipeline_runs(run_id,mode,state,started_at) "
+            "VALUES ('bad-start', 'source-intake', 'running', '0000-invalid')"
+        )
+    for _ in range(10):
+        with tracked_run(root, "source-generation") as run_id:
+            complete_source_stage(root, run_id, 150)
+    client = TestClient(create_app(root))
+    assert client.get("/api/v1/jobs").status_code == 503
+    assert client.get("/api/v1/system-status").json()["publication_state"] == "unavailable"
+    for endpoint in ("/ready", "/api/v1/risk", "/api/v1/overview", "/api/v1/cohorts"):
+        assert client.get(endpoint).json()["model_version"] == manifest["model_version"]
+
+
+def test_legacy_database_without_job_history_is_not_migrated_on_read(publication):
+    root, manifest = publication
+    database = root / "artifacts/serving.sqlite"
+    with sqlite3.connect(database) as conn:
+        conn.execute("DROP TABLE pipeline_runs")
+    before = database.read_bytes()
+    client = TestClient(create_app(root))
+    assert client.get("/api/v1/jobs").json() == {
+        "publication_present": True,
+        "items": [],
+        "unfinished": None,
+    }
+    status = client.get("/api/v1/system-status").json()
+    assert status["publication_state"] == "ready"
+    assert status["unfinished"] is None
+    assert client.get("/ready").json()["model_version"] == manifest["model_version"]
+    assert database.read_bytes() == before

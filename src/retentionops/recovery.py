@@ -23,7 +23,7 @@ def _inspect(root: Path, conn: sqlite3.Connection, version: str) -> tuple[Public
         manifest = pinned_manifest(conn, version)
         if manifest is None:
             return None, "not_found"
-        release = verified_publication(conn, manifest, runs=[])
+        release = verified_publication(conn, manifest)
     except (ValueError, TypeError, KeyError, OverflowError):
         return None, "invalid_publication"
     if release.status.publication_sha256 is None:

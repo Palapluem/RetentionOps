@@ -637,6 +637,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
           <h2>Recent pipeline runs</h2>
           <span className="subtle-label">Actual local job attempts</span>
         </div>
+        <UnfinishedNotice attempts={s.unfinished} />
         <RunHistoryTable
           runs={s.runs}
           label="Pipeline run history"
@@ -656,6 +657,26 @@ function StatusView({ data }: { data: WorkspaceData }) {
         </ul>
       </section>
     </>
+  );
+}
+
+export function UnfinishedNotice({ attempts }: { attempts: JobPage["unfinished"] }) {
+  if (!attempts) return null;
+  const { count, oldest_mode, oldest_run_id, oldest_started_at } = attempts;
+  return (
+    <details className="notice unfinished">
+      <summary>
+        {count === 1 ? "1 attempt has" : `${number(count)} attempts have`} no recorded finish
+      </summary>
+      <p>
+        {count === 1 ? "Attempt" : "Oldest attempt"}: {runNames[oldest_mode] || oldest_mode},
+        started {timestamp(oldest_started_at)}. Run ID: <code>{oldest_run_id}</code>
+      </p>
+      <p>
+        A start record does not confirm that the process is still active. Check the process before
+        retrying.
+      </p>
+    </details>
   );
 }
 
@@ -687,13 +708,23 @@ export function RunHistoryTable({
             {runs.map((run) => (
               <tr key={run.run_id}>
                 <td>{timestamp(run.started_at)}</td>
-                <td>{runNames[run.mode] || run.mode}</td>
+                <td>
+                  {runNames[run.mode] || run.mode}
+                  <small className="run-meta">{timestamp(run.started_at)}</small>
+                  {run.error_type && <small className="run-meta">Error: {run.error_type}</small>}
+                </td>
                 <td>
                   <span
                     className={`badge ${run.state === "succeeded" ? "low" : run.state === "failed" ? "high" : "watch"}`}
                   >
                     {run.state === "running" ? "running (last recorded)" : run.state}
                   </span>
+                  <small className="run-meta">
+                    {run.output_rows !== null && `${number(run.output_rows)} rows · `}
+                    {run.elapsed_seconds === null
+                      ? "Duration not recorded"
+                      : `${run.elapsed_seconds.toFixed(2)}s`}
+                  </small>
                 </td>
                 <td>{run.output_rows === null ? "—" : number(run.output_rows)}</td>
                 <td>
@@ -852,6 +883,7 @@ export default function Workspace({ view }: { view: View }) {
               <h2>Latest pipeline attempts</h2>
               <span className="subtle-label">Actual local job history</span>
             </div>
+            <UnfinishedNotice attempts={current.jobs.unfinished} />
             <RunHistoryTable
               runs={current.jobs.items}
               label="Latest pipeline attempts"

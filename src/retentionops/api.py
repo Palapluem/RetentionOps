@@ -89,7 +89,7 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @application.get("/api/v1/model-status", response_model=ModelStatus)
     def model_status():
-        return read(serving.publication).status
+        return read(lambda conn: serving.publication(conn, history=serving.jobs(conn)).status)
 
     @application.get("/api/v1/workspace", response_model=Workspace)
     def workspace(criteria: Annotated[dict, Depends(risk_filters)]):
@@ -98,7 +98,7 @@ def create_app(root: Path | None = None) -> FastAPI:
     @application.get("/api/v1/jobs", response_model=serving.JobPage)
     def jobs():
         if not (data_root / "artifacts/serving.sqlite").exists():
-            return serving.JobPage(publication_present=False, items=[])
+            return serving.JobPage(publication_present=False, items=[], unfinished=None)
         return read(serving.jobs)
 
     @application.get("/api/v1/system-status", response_model=SystemStatus)

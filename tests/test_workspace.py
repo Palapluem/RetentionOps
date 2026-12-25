@@ -98,7 +98,11 @@ def test_job_success_failure_and_publication_are_reconciled(tmp_path):
 
 def test_first_failure_status_is_available_without_publication(tmp_path):
     client = TestClient(create_app(tmp_path))
-    assert client.get("/api/v1/jobs").json() == {"publication_present": False, "items": []}
+    assert client.get("/api/v1/jobs").json() == {
+        "publication_present": False,
+        "items": [],
+        "unfinished": None,
+    }
     assert not (tmp_path / "artifacts/serving.sqlite").exists()
     with pytest.raises(ValueError, match="Immature"):
         run_event_pipeline(tmp_path, customers=150, as_of=date(2026, 10, 1))
