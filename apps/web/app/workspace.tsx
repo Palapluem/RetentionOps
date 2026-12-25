@@ -50,6 +50,7 @@ const runNames: Record<string, string> = {
   "event-source": "Source replay",
   "source-generation": "Source generation",
   "source-intake": "Source intake",
+  "restore-release": "Release restore",
 };
 const featureNames: Record<string, string> = {
   active_days_30d: "Active days in 30 days",

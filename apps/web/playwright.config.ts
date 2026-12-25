@@ -13,7 +13,17 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never" }]],
   globalSetup: "./tests/setup.ts",
   use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Use full headless Chromium on macOS: the standalone shell can stall animation
+  // frames and prevent Playwright from checking whether click targets are stable.
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        channel: process.platform === "darwin" ? "chromium" : undefined,
+      },
+    },
+  ],
   webServer: [
     {
       command: "python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8100",

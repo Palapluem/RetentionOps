@@ -41,11 +41,13 @@ class SystemStatus(Contract):
     runs: list[RunInfo]
 
 
-def _artifact_state(root: Path, release: ModelStatus) -> str:
+def model_artifact_state(root: Path, release: ModelStatus) -> str:
     if not re.fullmatch(r"synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}", release.model_version):
         return "unavailable"
     path = root / "artifacts" / "models" / release.model_version / "model.joblib"
     try:
+        if any(p.is_symlink() for p in (path, *path.parents[:3])):
+            return "unavailable"
         if not path.is_file():
             return "missing"
         return "verified" if sha256_file(path) == release.model_sha256 else "mismatch"
@@ -104,7 +106,7 @@ def inspect_system(root: Path) -> SystemStatus:
         active_release=active,
         quality_summary=quality_summary,
         model_artifact_state=(
-            _artifact_state(root, active)
+            model_artifact_state(root, active)
             if active
             else "unavailable"
             if state == "unavailable"
