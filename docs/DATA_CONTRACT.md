@@ -42,7 +42,9 @@ observations; a prior positive does not remove a customer from later cohorts.
 
 ## Lineage and storage
 
-`data/raw/synthetic-{full_sha256}/` contains immutable snapshot CSV + manifest. Event input is
+`data/raw/synthetic-{full_sha256}/` contains immutable snapshot CSV + manifest. Intake copies
+the CSV once into a private staging directory, then validates, hashes and publishes that
+same copy. A producer must still finish writing the input before starting intake. Event input is
 published under `data/events/{source_id}-{release_identity_sha256}/` with the original JSONL
 bytes and a deterministic manifest containing source identity, contract version, completeness
 watermark, raw-byte hash, row/logical-event/customer counts, revision and watermark checks,

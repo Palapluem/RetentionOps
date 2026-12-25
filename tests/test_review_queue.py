@@ -69,6 +69,7 @@ def test_equal_scores_at_boundary_use_customer_id_not_insert_order():
             selected_k=2,
             positives=2,
             positive_rate=0.1,
+            brier=(2 * 0.7**2 + 18 * 0.3**2) / 20,
             precision_at_10pct=0.5,
             recall_at_10pct=0.5,
         )

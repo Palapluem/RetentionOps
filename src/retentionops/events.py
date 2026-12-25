@@ -216,6 +216,8 @@ def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], 
         source = release / "events.jsonl"
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError("Event source release is missing or has an invalid manifest") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("Event source manifest must be a JSON object")
     if not source.is_file() or sha256_file(source) != manifest.get("sha256"):
         raise ValueError("Event source release checksum does not match its manifest")
     events = read_event_jsonl(source)

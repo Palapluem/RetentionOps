@@ -3,6 +3,10 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 26: [ML/data checks and the 17-PR integration inventory](evidence/ROP-024_2026-12-26.md).
+Hold for the default-lock advisory, review of both integration merges and fresh CI against
+main. A clean merge simulation is not a release decision.
+
 December 25 checkpoint: [local recovery and clean-checkout tests](evidence/ROP-018_2026-12-25.md)
 passed on synthetic data. The full training lock audit reports [one unpatched LightGBM
 advisory](https://github.com/Palapluem/RetentionOps/issues/27). Keep the dependency and release

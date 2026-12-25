@@ -55,6 +55,22 @@ def build(rows):
     return build_features(rows, DEFAULT_AS_OF, DEFAULT_AS_OF, (CUTOFF,))[0][0]
 
 
+def test_subscription_availability_includes_cutoff_but_not_the_next_day():
+    plan = history()[0]
+    known = plan.model_copy(update={"available_at": CUTOFF})
+    late = plan.model_copy(
+        update={
+            "event_id": "SYN-late-plan",
+            "customer_id": "SYN-00002",
+            "available_at": CUTOFF + timedelta(days=1),
+        }
+    )
+    rows, quality = build_features([late, known], DEFAULT_AS_OF, DEFAULT_AS_OF, (CUTOFF,))
+    assert [row.customer_id for row in rows] == [known.customer_id]
+    assert rows[0].source_max_available_at == CUTOFF
+    assert quality["excluded_no_known_subscription"] == 1
+
+
 def test_independent_window_and_label_boundaries():
     rows = history() + [
         event("activity", "outside", "2026-05-30"),
@@ -392,6 +408,21 @@ def test_corrupt_event_manifest_fails_closed(tmp_path, field, value):
 
     with pytest.raises(ValueError, match="manifest"):
         load_event_source(tmp_path / "workspace", manifest["source_release_id"])
+
+
+@pytest.mark.parametrize("invalid", ["null", "[]", '"text"'])
+def test_non_object_event_manifest_fails_before_feature_creation(tmp_path, invalid):
+    source = tmp_path / "incoming.jsonl"
+    generate_events(source, customers=50)
+    release = ingest_event_source(source, tmp_path, "sample-feed", DEFAULT_AS_OF)
+    key = release["source_release_id"]
+    (tmp_path / "data/events" / key / "manifest.json").write_text(invalid)
+    with pytest.raises(ValueError, match="manifest"):
+        run_event_source_pipeline(tmp_path, key)
+    assert not (tmp_path / "data/features").exists()
+    with read_connection(tmp_path) as conn:
+        assert conn.execute("SELECT state FROM pipeline_runs").fetchone()[0] == "failed"
+        assert conn.execute("SELECT count(*) FROM active_release").fetchone()[0] == 0
 
 
 def test_event_pipeline_replays_an_ingested_source_without_regeneration(tmp_path):

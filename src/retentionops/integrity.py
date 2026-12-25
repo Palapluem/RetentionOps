@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -135,19 +136,27 @@ class ReviewPoint:
 def review_curve(conn, manifest, metrics, churned: int) -> list[ReviewPoint]:
     """Read the verified test cohort once. Only cumulative counts leave this function."""
     rows = conn.execute(
-        "SELECT json_extract(f.snapshot,'$.churn_30d') FROM predictions p "
+        "SELECT json_extract(f.snapshot,'$.churn_30d'), p.churn_probability FROM predictions p "
         "JOIN feature_snapshots f USING(model_version, customer_id, as_of_date) "
         f"WHERE p.model_version=? AND p.as_of_date=? ORDER BY {SCORE_ORDER}",
         (manifest["model_version"], manifest["score_cutoff"]),
     )
     points = []
     reviewed = captured = 0
+    squared_error = 0.0
     for pct in range(5, 101, 5):
         target = (metrics["rows"] * pct + 99) // 100
-        captured += sum(label for (label,) in islice(rows, target - reviewed))
+        for label, probability in islice(rows, target - reviewed):
+            captured += label
+            squared_error += (probability - label) ** 2
         reviewed = target
         points.append(ReviewPoint(pct, reviewed, captured))
 
+    # Also catch order-preserving score drift on legacy releases without a row digest.
+    if not reviewed or not math.isclose(
+        squared_error / reviewed, metrics["brier"], rel_tol=1e-10, abs_tol=1e-12
+    ):
+        raise ValueError("Published probabilities disagree with the holdout Brier score")
     decile = next(point for point in points if point.top_pct == 10)
     k, captured = decile.reviewed, decile.captured
     if (
