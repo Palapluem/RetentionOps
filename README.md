@@ -35,7 +35,7 @@ a business ground-truth definition are still open gates.
 
 ```bash
 docker compose -p retentionops-day1 up --build --wait api web
-docker compose -p retentionops-day1 run --rm pipeline
+docker compose -p retentionops-day1 run --rm --build pipeline
 ```
 
 Open the product at <http://127.0.0.1:3000/> and API reference at
@@ -45,6 +45,27 @@ The named project keeps its generated demo state in a local volume.
 API/web healthchecks allow startup on a fresh volume, where System shows an empty publication.
 Run the pipeline and refresh to inspect the published release. `/ready` remains the separate
 score-readiness check and returns 503 until a valid release exists.
+
+The API and pipeline now build separate images. The API installs only the serving dependencies
+from the hash-checked wheels. The training environment still has an [open LightGBM audit
+finding](https://github.com/Palapluem/RetentionOps/issues/27). Do not import external models.
+
+## Inspect or restore a local publication
+
+After the [manual setup](#run-manually), use `retentionops releases` to inspect the current
+model version and available restore targets. **Only `verified` targets can be restored.**
+New publications bind the exact feature rows, probabilities and model checksum to the model
+version. System distinguishes these from older releases that support aggregate checks only.
+
+```bash
+retentionops releases
+retentionops restore-release --model-version 'TARGET_VERSION' --expected-active 'CURRENT_VERSION'
+```
+
+Use the full IDs and pass the same `--root` to both commands if you run outside the demo root.
+The CLI rechecks the target and current version before switching. It does not train or load a
+model. See the [recovery runbook and demo](docs/OPERATIONS.md#local-rollback--replay) and
+[observed results](docs/evidence/ROP-018_2026-12-25.md).
 
 ## Optional local AI insight (no API key)
 
@@ -140,7 +161,7 @@ and evaluation freeze (2026-11-03) are fixed for reproducibility. Run one writer
 
 ```bash
 source .venv/bin/activate
-bash scripts/local_smoke.sh
+RETENTIONOPS_ROOT="$(mktemp -d)" bash scripts/local_smoke.sh
 python scripts/export_contracts.py
 python -m pip_audit -r requirements.lock --require-hashes --disable-pip
 npm --prefix apps/web ci

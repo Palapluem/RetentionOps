@@ -32,8 +32,12 @@ Expand Source & artifact evidence for the active source/event release IDs and da
 checksums when tracing the displayed publication.
 
 New releases record eligible and churned counts for each cutoff and bind the saved
-selection and evaluation to their model identity. Older releases with feature rows and
-source lineage remain readable. For those releases, the two training months are
+selection, evaluation, feature rows, probabilities and model checksum to their model identity.
+System shows **Content verified** and the publication digest under Source & artifact evidence.
+A changed feature or probability blocks the entire affected release, even if its cohort counts
+and top-decile membership stay the same. A changed model file alone does not invalidate the
+stored scores, but disqualifies that release as a restore target. Older releases with feature
+rows and source lineage remain readable with legacy checks. For those releases, the two training months are
 reconciled against their recorded combined total. Older score-only releases need to be
 rebuilt in a separate root to use the current workspace. Each read scans the selected
 release's materialized features; this fits the local demo scale.
@@ -93,18 +97,50 @@ The prior score publication can continue serving, but training should not ignore
 
 ## Local rollback / replay
 
-The pipeline's `publish` function can reactivate an existing immutable release in the same
-transaction as verifying its features and scores. Exact feature/score replay is accepted;
-conflicting content for an existing key rejects the transaction and preserves the active
-release. The operational path for this slice is replaying an earlier
-documented `--customers`, `--seed`, `--as-of` configuration **on the same code/dependency
-revision**. This retains the original manifest and reactivates that model. Across code
-changes, use the earlier reviewed commit and locked environment in a separate root; verify
-its model/data hashes before switching the API root and restarting. Do not update an active
-pointer alone or claim a cloud rollback drill has passed.
-The synthetic integration test `tests/test_recovery_drill.py` exercises event releases A → B,
-a failed source run that preserves B, and replay of A, checking API results, scores,
-features, artifact verification and run history in a temporary local root.
+Stop other writers. Use the API's data root, not a new directory. Inspect it with
+`retentionops releases --root "$ROOT"`. This read-only command checks every stored version,
+including the active one, and prints the current pointer even if its manifest is damaged.
+Only a `verified` target is eligible. Check its source, cutoff, training time and score count
+against the intended release. Do not pick a target by list position.
+
+```bash
+retentionops restore-release --root "$ROOT" \
+  --model-version "$TARGET" --expected-active "$CURRENT"
+```
+
+Copy `CURRENT` from `active_model_version` and `TARGET` from a different verified entry.
+For Compose, prefix either command with `docker compose -p retentionops-day1 run --rm pipeline`
+and use `--root /workspace`. There is no HTTP restore endpoint.
+
+The writer acquires a SQLite write lock, checks the expected pointer again and verifies the
+target's rows, manifest on disk and model file checksum. It never deserializes the model.
+The active pointer and successful attempt commit together. A stale pointer, failed check or
+failed transaction leaves the pointer unchanged. Inspect the failed attempt and rerun
+`releases` before deciding whether to retry. Confirm `/ready`, System and Risk show the
+intended version and row count. The original training time stays unchanged.
+
+`legacy` means there is no publication digest. `invalid_publication` means a stored release
+failed verification. An `artifact_` or `manifest_` error refers to the filesystem copy. Preserve
+damaged evidence; restore a trusted backup or rebuild in a clean root. Replaying the original
+source with the same seed, freeze, implementation and dependencies reproduces the corresponding
+version. A different implementation can produce a new version. Restore checks materialized
+serving data, not raw source files or Parquet; to verify those, use source replay. Checksums
+are not a signature against a writer who can replace the entire local store.
+
+### Five-minute local demo
+
+1. Activate the Python environment and use an isolated root: `export ROOT="$(mktemp -d)"`.
+   Run `retentionops events --root "$ROOT" --customers 150`. Start the API with
+   `RETENTIONOPS_ROOT="$ROOT" python -m uvicorn retentionops.api:app --host 127.0.0.1` and
+   start the built web app in a second terminal as in README. Keep the root path for step 3.
+2. Open System. Inspect the event watermark, publication digest and model checksum. Compare
+   a cohort's churn count with its denominator, then open a ranked Risk row and inspect the
+   cutoff and model version. The outcomes are simulated, not measured campaign effects.
+3. In another shell using the same root, publish a second version with
+   `retentionops all --root "$ROOT" --customers 100 --seed 2`. Refresh System. The label
+   now describes a snapshot draw. Inspect `releases`, set the two version variables, then
+   restore the event release as above. Refresh and verify 150 scores and a Release restore
+   attempt. Stop both servers. The temporary root contains only generated demo data.
 
 ## Docker
 
@@ -112,8 +148,10 @@ features, artifact verification and run history in a temporary local root.
 The API healthcheck uses `/health`, and the web healthcheck uses the same-origin
 `/api/retention/system-status`; both allow System to show empty/first-failed state.
 `/ready` separately requires a reconciled score publication. Run
-`docker compose run --rm pipeline` to populate the volume; the API serves it read-only.
-The image uses an unprivileged user. Stop with `docker compose down`;
+`docker compose run --rm --build pipeline` to populate the volume; the API serves it read-only.
+Both images use an unprivileged user. The API installs FastAPI, Pydantic, Uvicorn and their
+dependencies offline from the hash-checked wheel set; it does not install the training stack.
+The full training lock remains subject to [the unresolved audit](https://github.com/Palapluem/RetentionOps/issues/27). Stop with `docker compose down`;
 that retains the local demo volume. `docker compose down --volumes` deliberately removes
 that generated demo state, so use it only when the owner intends to discard it. No host
 source directory is mounted into the container.
@@ -140,7 +178,7 @@ until its resource plan and safety conditions are verified.
 
 A named local environment can be started with
 `docker compose -p retentionops-day1 up --build --wait api web`, followed by
-`docker compose -p retentionops-day1 run --rm pipeline` when ready to publish.
+`docker compose -p retentionops-day1 run --rm --build pipeline` when ready to publish.
 Product: http://127.0.0.1:3000; API: http://127.0.0.1:8000/docs.
 Run the event pipeline after upgrading; it creates the new feature/run tables during the
 writer step. API startup never migrates or writes storage. `/ready` reconciles scored keys

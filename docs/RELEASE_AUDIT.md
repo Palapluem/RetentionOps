@@ -3,6 +3,11 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 25 checkpoint: [local recovery and clean-checkout tests](evidence/ROP-018_2026-12-25.md)
+passed on synthetic data. The full training lock audit reports [one unpatched LightGBM
+advisory](https://github.com/Palapluem/RetentionOps/issues/27). Keep the dependency and release
+gates open. Neither image isolation nor a successful local rollback closes those gates.
+
 - [ ] Approved source rights, data classification, eligible population and label definition.
 - [ ] Private cloud resources, regional alignment, budget alerts and least-privilege IAM verified.
 - [ ] GCS/BigQuery ingestion, lineage, schema checks and retry reconciliation verified.
