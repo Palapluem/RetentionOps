@@ -20,8 +20,10 @@ Repeated monthly opportunities can represent reactivation; it is not a survival 
 ## Local source intake and replay
 
 The first local pipeline stage accepts newline-delimited JSON only when each row conforms to
-`subscription-events-v1`. It currently requires synthetic event/customer identifiers and
-`source_type: SYNTHETIC`; it does not accept raw KKBox files or claim a general source mapping.
+`subscription-events-v1`. Each row must be a single object with unique field names after
+JSON escape decoding. The v1 schema requires synthetic event/customer identifiers and only
+allows `SYNTHETIC` as the source type (also the default). This is a format check, not proof
+of data provenance. Never submit raw KKBox or real customer records.
 `retentionops ingest-events` requires an explicit source ID and completeness watermark. It
 copies the source into staging, validates payloads, duplicate/revision continuity, logical
 identity, availability watermark and row reconciliation, then atomically publishes an
@@ -40,9 +42,9 @@ temporal model evaluation and atomic serving publication.
 and generated data stay under ignored `data/`; do not place the Execution Kit or licensed data
 in the repository.
 
-GCS object generations, BigQuery bronze tables, cloud IAM, Cloud Run jobs and scheduling are
-not implemented in this local adapter. They remain blocked on verified source rights and the
-owner's GCP project, region, budget and access setup.
+The separate [optional cloud writer](CLOUD_INGESTION.md) rechecks the staged source bytes
+and typed manifest before uploading. Its tests use fake GCS and BigQuery clients. Real cloud
+execution, IAM changes and scheduling remain outside the approved local workflow.
 
 ## Bitemporal feature rules
 
@@ -78,7 +80,12 @@ For a requested `top_pct` in 5, 10, …, 100, take the first `ceil(n × top_pct 
 descending probability, breaking ties by ascending customer ID. Only then apply filters,
 count matches and paginate. The queue uses the same order and release as the curve. Both
 `risk` and `workspace` require `model_version` with `top_pct` (422 if missing or invalid).
-With or without a percentage, a version different from the active one returns 409. In
+Each query field may appear once. The review and customer APIs reject unknown or repeated
+filters with 422. The web proxy rejects unsupported keys per resource with 400; the Risk
+page blocks repeated review parameters before requesting a ranking. The API's 422 `detail`
+is a string for cross-field checks or an array for field validation. See the generated
+[OpenAPI contract](../contracts/openapi.json) for response shapes and status codes.
+With or without a percentage, a queue version different from the active one returns 409. In
 contrast, customer detail can explicitly read a previously displayed verified release.
 Neither subscriber response includes the row's label. This synthetic display is not a
 privacy guarantee for small groups or an approved interface for real subscriber data.

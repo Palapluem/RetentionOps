@@ -331,6 +331,8 @@ def test_feature_release_identity_includes_source_and_freeze(tmp_path):
         "extra-field",
         "wrong-types",
         "boolean-renewal",
+        "duplicate-field",
+        "escaped-duplicate-field",
     ],
 )
 def test_failed_local_intake_publishes_no_release(tmp_path, invalid_source):
@@ -343,6 +345,9 @@ def test_failed_local_intake_publishes_no_release(tmp_path, invalid_source):
         rows.append("")
     elif invalid_source == "duplicate":
         rows.append(rows[0])
+    elif invalid_source in ("duplicate-field", "escaped-duplicate-field"):
+        key = "customer_id" if invalid_source == "duplicate-field" else r"customer_\u0069d"
+        rows[0] = '{"' + key + '":"SYN-99999",' + rows[0][1:]
     elif invalid_source == "extra-field":
         invalid_event = json.loads(rows[0])
         invalid_event["private_marker"] = "synthetic-private-marker"
@@ -370,6 +375,9 @@ def test_failed_local_intake_publishes_no_release(tmp_path, invalid_source):
 
     with pytest.raises(ValueError) as caught:
         ingest_event_source(source, tmp_path / "workspace", "sample-feed", DEFAULT_AS_OF)
+    if invalid_source.endswith("duplicate-field"):
+        assert "JSONL line 1" in str(caught.value)
+        assert "SYN-99999" not in str(caught.value)
     if invalid_source == "extra-field":
         assert "synthetic-private-marker" not in str(caught.value)
     event_root = tmp_path / "workspace/data/events"

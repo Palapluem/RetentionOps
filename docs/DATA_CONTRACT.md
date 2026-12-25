@@ -30,10 +30,11 @@ extra/missing/duplicate headers fail. Critical values must be present, finite an
 | `label_available_at` | At least cutoff +30 days; advanced by late outcome revisions |
 | `source_type` | Must be `SYNTHETIC` |
 
-Temporal dates are day-grain ISO dates, not intraday timestamps. Enforce event date ≤
+All four CSV dates must be `YYYY-MM-DD`. Epoch numbers and timestamps, even at midnight,
+are not dates in this contract. Enforce event date ≤
 availability date ≤ cutoff and label availability ≤ explicit evaluation freeze. They are
-metadata on generated snapshots. Raw-event lookback windows and actual late corrections
-remain future work; the current feature values do not prove those properties.
+metadata on generated snapshots. The separate [event path](EVENT_CONTRACT.md) computes
+lookback windows and handles revisions; the supplied snapshot values do not prove either.
 
 Synthetic label: a seeded probabilistic draw from the documented generator, representing
 simulated churn within 30 days of cutoff. It is not a KKBox label, a no-activity rule or a
@@ -41,6 +42,12 @@ real observed renewal failure. Repeated customers are independent simulated mont
 observations; a prior positive does not remove a customer from later cohorts.
 
 ## Lineage and storage
+
+[Source policy v2](../contracts/source_policy.json) distinguishes the snapshot manifest
+(`source_release_required_fields`) from the event manifest (`event_release_required_fields`).
+The underlying v1 source schemas are unchanged. Replay rejects duplicate JSON names and
+checks value types, including `true` versus `1`. Object key order and whitespace do not
+change manifest meaning. The original CSV and JSONL hashes still cover the exact bytes.
 
 `data/raw/synthetic-{full_sha256}/` contains immutable snapshot CSV + manifest. Intake copies
 the CSV once into a private staging directory, then validates, hashes and publishes that

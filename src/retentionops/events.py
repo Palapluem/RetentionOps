@@ -20,7 +20,17 @@ from typing import Annotated, Literal
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from .data import CUTOFFS, LABEL_HORIZON_DAYS, SEED, Snapshot, canonical_hash, sha256_file
+from .data import (
+    CUTOFFS,
+    LABEL_HORIZON_DAYS,
+    SEED,
+    Snapshot,
+    canonical_hash,
+    manifest_matches,
+    parse_source_object,
+    read_manifest,
+    sha256_file,
+)
 
 
 class Event(BaseModel):
@@ -81,6 +91,8 @@ def read_event_jsonl(path: Path) -> list[Event]:
         if not line.strip():
             raise ValueError(f"Blank JSONL row at line {line_number}")
         try:
+            # JSON-mode validation parses dates strictly but otherwise keeps the last key.
+            parse_source_object(line)
             events.append(Event.model_validate_json(line))
         except ValidationError as exc:
             issues = "; ".join(
@@ -88,6 +100,8 @@ def read_event_jsonl(path: Path) -> list[Event]:
                 for error in exc.errors(include_input=False, include_url=False)
             )
             raise ValueError(f"Invalid event at JSONL line {line_number}: {issues}") from exc
+        except (ValueError, RecursionError) as exc:
+            raise ValueError(f"Invalid or duplicate field at JSONL line {line_number}") from exc
     return events
 
 
@@ -135,15 +149,13 @@ def _publish_immutable_release(
     (staged_release / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     if release.exists():
         try:
-            existing_manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
             artifacts_match = all(
                 (release / name).is_file() and sha256_file(release / name) == checksum
                 for name, checksum in artifact_hashes.items()
             )
-        except (OSError, json.JSONDecodeError):
+        except OSError:
             artifacts_match = False
-            existing_manifest = None
-        if existing_manifest != manifest or not artifacts_match:
+        if not artifacts_match or not manifest_matches(release / "manifest.json", manifest):
             raise ValueError(f"Corrupt immutable {release_name} release")
         return
     staged_release.rename(release)
@@ -211,13 +223,8 @@ def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], 
     if not release_match:
         raise ValueError("Invalid source release ID")
     release = Path(root).resolve() / "data" / "events" / source_release_id
-    try:
-        manifest = json.loads((release / "manifest.json").read_text(encoding="utf-8"))
-        source = release / "events.jsonl"
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError("Event source release is missing or has an invalid manifest") from exc
-    if not isinstance(manifest, dict):
-        raise ValueError("Event source manifest must be a JSON object")
+    manifest = read_manifest(release / "manifest.json")
+    source = release / "events.jsonl"
     if not source.is_file() or sha256_file(source) != manifest.get("sha256"):
         raise ValueError("Event source release checksum does not match its manifest")
     events = read_event_jsonl(source)
@@ -247,7 +254,7 @@ def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], 
         "quality": quality,
         "rights": "Synthetic-only local intake; real customer sources are not approved by this contract",
     }
-    if expected_manifest != manifest:
+    if canonical_hash(expected_manifest) != canonical_hash(manifest):
         raise ValueError("Event source release manifest does not match its content and quality")
     return events, manifest
 

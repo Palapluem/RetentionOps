@@ -110,6 +110,31 @@ test("a successful response for a different ranking does not show any scores", a
   await expect(page.locator(".customer-link")).toHaveCount(0);
 });
 
+test("ambiguous review links never select the first or last ranking", async ({ page, request }) => {
+  const { risk }: WorkspaceData = await (await request.get("/api/retention/workspace")).json();
+  const pinned = `top_pct=10&model_version=${risk.model_version}`;
+  for (const suffix of [
+    "top_pct=20",
+    "model_version=bad",
+    "band=high&band=low",
+    "auto_renew=0&auto_renew=1",
+    "page=1&page=2",
+    "search=SYN&search=000",
+  ]) {
+    await page.goto(`/risk?${pinned}&${suffix}`);
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Choose a new review queue",
+    );
+    await expect(page.locator(".customer-link")).toHaveCount(0);
+  }
+});
+
+test("proxy rejects filters that do not apply to the requested resource", async ({ request }) => {
+  for (const path of ["overview?limit=1", "customers/SYN-00001?top_pct=10", "jobs?band=low"]) {
+    expect((await request.get(`/api/retention/${path}`)).status()).toBe(400);
+  }
+});
+
 test("a stale or incomplete queue never falls through to all subscribers", async ({ page }) => {
   for (const query of [
     `top_pct=10&model_version=synthetic-logreg-${"f".repeat(64)}`,

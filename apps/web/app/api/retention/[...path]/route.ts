@@ -9,7 +9,7 @@ const resources = new Set([
   "jobs",
   "system-status",
 ]);
-const queries = new Set([
+const reviewQueries = new Set([
   "limit",
   "offset",
   "search",
@@ -18,6 +18,11 @@ const queries = new Set([
   "model_version",
   "top_pct",
 ]);
+const getQueries: Record<string, Set<string>> = {
+  workspace: reviewQueries,
+  risk: reviewQueries,
+  customers: new Set(["model_version"]),
+};
 const insightHosts = new Set([
   "127.0.0.1:3000",
   "localhost:3000",
@@ -31,8 +36,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
     (path.length === 1 && resources.has(path[0])) ||
     (path.length === 2 && path[0] === "customers" && /^SYN-[0-9]{5,7}$/.test(path[1]));
   if (!allowed) return NextResponse.json({ detail: "Resource not found" }, { status: 404 });
-  if ([...request.nextUrl.searchParams.keys()].some((key) => !queries.has(key))) {
-    return NextResponse.json({ detail: "Unsupported query parameter" }, { status: 400 });
+  for (const key of request.nextUrl.searchParams.keys()) {
+    if (!getQueries[path[0]]?.has(key)) {
+      return NextResponse.json({ detail: "Unsupported query parameter" }, { status: 400 });
+    }
   }
   const target = new URL(
     `/api/v1/${path.join("/")}`,

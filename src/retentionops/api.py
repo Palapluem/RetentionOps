@@ -8,9 +8,10 @@ import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 
 from . import __version__, serving
 from .local_ai import LocalInsight, generate_insight
@@ -28,20 +29,57 @@ class Ready(Health):
     model_version: str
 
 
+class ErrorDetail(Contract):
+    detail: str
+
+
+class ValidationError(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+    input: object = None
+    ctx: dict = Field(default_factory=dict)
+
+
+class HTTPValidationError(Contract):
+    # FastAPI reports field errors as a list; cross-field checks return a message.
+    detail: str | list[ValidationError]
+
+
+READ_ERRORS = {503: {"model": ErrorDetail, "description": "Publication or history unavailable"}}
+FILTER_ERRORS = {
+    **READ_ERRORS,
+    422: {"model": HTTPValidationError, "description": "Invalid, repeated or unsupported filter"},
+}
+REVIEW_ERRORS = {
+    **FILTER_ERRORS,
+    409: {"model": ErrorDetail, "description": "Ranking no longer active"},
+}
+INSIGHT_HEADER = "X-RetentionOps-Local-Insight"
+MODEL_PATTERN = r"^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+
+
+def check_filters(request: Request, allowed: set[str]) -> None:
+    params = request.query_params
+    if not params.keys() <= allowed or len(params.multi_items()) != len(params):
+        raise HTTPException(422, "Use only supported filters, each at most once.")
+
+
 def risk_filters(
+    request: Request,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
     search: Annotated[str, Query(max_length=32, pattern=r"^[A-Za-z0-9-]*$")] = "",
     band: Literal["all", "high", "watch", "low"] = "all",
     auto_renew: Annotated[int | None, Query(ge=0, le=1)] = None,
-    top_pct: Annotated[int | None, Query(ge=5, le=100, multiple_of=5)] = None,
-    model_version: Annotated[
-        str | None, Query(pattern=r"^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$")
+    top_pct: Annotated[
+        int | None, Query(ge=5, le=100, multiple_of=5, description="Requires model_version.")
     ] = None,
+    model_version: Annotated[str | None, Query(pattern=MODEL_PATTERN)] = None,
 ) -> dict:
     if top_pct is not None and model_version is None:
         raise HTTPException(422, "A review queue requires its model version.")
-    return dict(
+    criteria = dict(
         limit=limit,
         offset=offset,
         search=search,
@@ -50,6 +88,8 @@ def risk_filters(
         top_pct=top_pct,
         model_version=model_version,
     )
+    check_filters(request, set(criteria))
+    return criteria
 
 
 def create_app(root: Path | None = None) -> FastAPI:
@@ -70,32 +110,32 @@ def create_app(root: Path | None = None) -> FastAPI:
     def health():
         return Health()
 
-    @application.get("/ready", response_model=Ready)
+    @application.get("/ready", response_model=Ready, responses=READ_ERRORS)
     def ready():
         state = read(serving.publication)
         return Ready(model_version=state.overview.model_version)
 
-    @application.get("/api/v1/overview", response_model=Overview)
+    @application.get("/api/v1/overview", response_model=Overview, responses=READ_ERRORS)
     def overview():
         return read(serving.publication).overview
 
-    @application.get("/api/v1/risk", response_model=RiskPage)
+    @application.get("/api/v1/risk", response_model=RiskPage, responses=REVIEW_ERRORS)
     def risk(criteria: Annotated[dict, Depends(risk_filters)]):
         return read(lambda conn: serving.risk(conn, serving.publication(conn), **criteria))
 
-    @application.get("/api/v1/cohorts", response_model=serving.CohortPage)
+    @application.get("/api/v1/cohorts", response_model=serving.CohortPage, responses=READ_ERRORS)
     def cohorts():
         return read(serving.publication).cohorts
 
-    @application.get("/api/v1/model-status", response_model=ModelStatus)
+    @application.get("/api/v1/model-status", response_model=ModelStatus, responses=READ_ERRORS)
     def model_status():
         return read(lambda conn: serving.publication(conn, history=serving.jobs(conn)).status)
 
-    @application.get("/api/v1/workspace", response_model=Workspace)
+    @application.get("/api/v1/workspace", response_model=Workspace, responses=REVIEW_ERRORS)
     def workspace(criteria: Annotated[dict, Depends(risk_filters)]):
         return read(serving.workspace, **criteria)
 
-    @application.get("/api/v1/jobs", response_model=serving.JobPage)
+    @application.get("/api/v1/jobs", response_model=serving.JobPage, responses=READ_ERRORS)
     def jobs():
         if not (data_root / "artifacts/serving.sqlite").exists():
             return serving.JobPage(publication_present=False, items=[], unfinished=None)
@@ -105,22 +145,41 @@ def create_app(root: Path | None = None) -> FastAPI:
     def system_status():
         return inspect_system(data_root)
 
-    @application.post("/api/v1/insights", response_model=LocalInsight)
-    def local_insight(
-        action: Annotated[str | None, Header(alias="X-RetentionOps-Local-Insight")] = None,
-    ):
-        # The server constructs the entire input from the active release; caller data is unused.
-        if action != "generate":
+    @application.post(
+        "/api/v1/insights",
+        response_model=LocalInsight,
+        responses={403: {"model": ErrorDetail, "description": "Local UI action required"}},
+        openapi_extra={
+            "parameters": [
+                {
+                    "in": "header",
+                    "name": INSIGHT_HEADER,
+                    "required": True,
+                    "schema": {"type": "string", "const": "generate"},
+                }
+            ]
+        },
+    )
+    def local_insight(request: Request):
+        # Check explicitly so missing or ambiguous actions remain 403, not 422.
+        if request.headers.getlist(INSIGHT_HEADER) != ["generate"]:
             raise HTTPException(403, "Local insight must be requested through the same-origin UI")
         return generate_insight(data_root)
 
-    @application.get("/api/v1/customers/{customer_id}", response_model=CustomerDetail)
+    @application.get(
+        "/api/v1/customers/{customer_id}",
+        response_model=CustomerDetail,
+        responses={
+            **FILTER_ERRORS,
+            404: {"model": ErrorDetail, "description": "Unknown release or customer"},
+        },
+    )
     def customer(
+        request: Request,
         customer_id: Annotated[str, PathParam(pattern=r"^SYN-[0-9]{5,7}$")],
-        model_version: Annotated[
-            str | None, Query(pattern=r"^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$")
-        ] = None,
+        model_version: Annotated[str | None, Query(pattern=MODEL_PATTERN)] = None,
     ):
+        check_filters(request, {"model_version"})
         return read(serving.customer, customer_id, model_version)
 
     @application.get("/", response_class=HTMLResponse, include_in_schema=False)

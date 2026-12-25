@@ -7,38 +7,53 @@ from retentionops.api import create_app
 from retentionops.data import Snapshot
 from retentionops.events import Event
 
+# TypeScript expresses shape, not runtime bounds or formats. Anything else must be
+# deliberately supported before it can appear beside a recognized shape.
+ANNOTATIONS = {"title", "description", "default", "examples"}
+CONSTRAINTS = {"format", "minimum", "maximum", "pattern", "maxItems"}
+
 
 def typescript_type(schema):
     """Translate the schema subset emitted by this API; unsupported new constructs fail closed."""
-    if set(schema) <= {"title", "description", "default", "examples"}:
-        return "unknown"  # JSON Schema without a type constraint, e.g. validation error input.
-    if "$ref" in schema:
+    if not isinstance(schema, dict):
+        raise ValueError("Expected a schema object")
+    if set(schema) <= ANNOTATIONS:
+        return "unknown"  # Unconstrained input, e.g. validation error context.
+    shape = set(schema) - ANNOTATIONS - CONSTRAINTS
+    if shape == {"$ref"}:
         prefix = "#/components/schemas/"
         if not schema["$ref"].startswith(prefix):
             raise ValueError("Only local OpenAPI schema references are supported")
         name = schema["$ref"][len(prefix) :]
+        if not name or "/" in name:
+            raise ValueError("Expected a direct component reference")
         return f'components["schemas"][{json.dumps(name)}]'
-    if "enum" in schema:
+    if shape - {"type"} == {"enum"} and schema["enum"]:
         return " | ".join(json.dumps(v) for v in schema["enum"])
-    if "const" in schema:
+    if shape - {"type"} == {"const"}:
         return json.dumps(schema["const"])
-    if "anyOf" in schema:
+    if shape == {"anyOf"} and schema["anyOf"]:
         return " | ".join(typescript_type(v) for v in schema["anyOf"])
     kind = schema.get("type")
-    if kind in ("string", "integer", "number", "boolean", "null"):
+    if shape == {"type"} and kind in ("string", "integer", "number", "boolean", "null"):
         return {"integer": "number"}.get(kind, kind)
-    if kind == "array":
+    if kind == "array" and shape == {"type", "items"}:
         return f"Array<{typescript_type(schema['items'])}>"
-    if kind == "object":
+    if kind == "object" and shape <= {"type", "properties", "required", "additionalProperties"}:
+        extra = schema.get("additionalProperties", True)
+        required = set(schema.get("required", []))
+        if not required <= schema.get("properties", {}).keys():
+            raise ValueError("Required field without a declared property")
         if "properties" in schema:
-            required = set(schema.get("required", []))
+            if isinstance(extra, dict) or not schema["properties"]:
+                raise ValueError("Expected named properties or a standalone record")
             fields = [
                 f"{json.dumps(name)}{'' if name in required else '?'}: {typescript_type(value)};"
                 for name, value in schema["properties"].items()
             ]
             return "{ " + " ".join(fields) + " }"
-        extra = schema.get("additionalProperties", True)
-        return f"Record<string, {typescript_type(extra) if isinstance(extra, dict) else 'unknown'}>"
+        if extra is not False:
+            return f"Record<string, {typescript_type(extra) if isinstance(extra, dict) else 'unknown'}>"
     raise ValueError(f"Unsupported TypeScript contract construct: {schema}")
 
 
@@ -58,6 +73,7 @@ def frontend_types(openapi):
 def main():
     contracts = Path(__file__).resolve().parents[1] / "contracts"
     openapi = create_app().openapi()
+    types = frontend_types(openapi)
     for name, schema in (
         ("openapi.json", openapi),
         ("synthetic_snapshot.schema.json", Snapshot.model_json_schema()),
@@ -65,7 +81,7 @@ def main():
     ):
         (contracts / name).write_text(json.dumps(schema, indent=2) + "\n")
     target = contracts.parent / "apps/web/lib/schema.d.ts"
-    target.write_text(frontend_types(openapi))
+    target.write_text(types)
 
 
 if __name__ == "__main__":
