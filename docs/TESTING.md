@@ -11,6 +11,7 @@
 | Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
 | Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
+| Interruption | Confirm a killed test child leaves a recorded start, then roll it out of the latest ten without losing the count, mutating storage or changing the active scores. [ROP-021 drill](evidence/ROP-021_2026-12-25.md) |
 | Engineering | Ruff, pinned hashed install, dependency audit, tracked-file hygiene, HTTP smoke, clean checkout |
 | Containers | Empty API/web startup → failed intake still visible → synthetic pipeline → shared-volume readiness; CI records actual result |
 | Cloud (planned) | Real job IDs, warehouse reconciliation, auth denial, query budget and rollback evidence |

@@ -966,13 +966,24 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "unfinished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnfinishedAttempts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "publication_present",
-          "items"
+          "items",
+          "unfinished"
         ],
         "title": "JobPage"
       },
@@ -1307,6 +1318,16 @@
             },
             "type": "array",
             "title": "Runs"
+          },
+          "unfinished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnfinishedAttempts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1331,7 +1352,8 @@
           "quality",
           "features",
           "limitations",
-          "runs"
+          "runs",
+          "unfinished"
         ],
         "title": "ModelStatus"
       },
@@ -1851,6 +1873,16 @@
             },
             "type": "array",
             "title": "Runs"
+          },
+          "unfinished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnfinishedAttempts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1866,9 +1898,42 @@
           "model_artifact_state",
           "source_truth",
           "infrastructure",
-          "runs"
+          "runs",
+          "unfinished"
         ],
         "title": "SystemStatus"
+      },
+      "UnfinishedAttempts": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Count"
+          },
+          "oldest_run_id": {
+            "type": "string",
+            "title": "Oldest Run Id"
+          },
+          "oldest_mode": {
+            "type": "string",
+            "title": "Oldest Mode"
+          },
+          "oldest_started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Oldest Started At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "count",
+          "oldest_run_id",
+          "oldest_mode",
+          "oldest_started_at"
+        ],
+        "title": "UnfinishedAttempts",
+        "description": "Recorded starts without a finish, not a count of live processes."
       },
       "ValidationError": {
         "properties": {

@@ -14,7 +14,7 @@ import {
 } from "../lib/data";
 import { InsightPanel } from "./insight-panel";
 import { ReviewCurve } from "./review-curve";
-import { Frame, RunHistoryTable } from "./workspace";
+import { Frame, RunHistoryTable, UnfinishedNotice } from "./workspace";
 
 type LoadState =
   | { kind: "loading" }
@@ -355,14 +355,24 @@ function SystemContent({ refresh }: { refresh: () => void }) {
     >
       {!quality && (
         <section className="state-panel" aria-label="Local system state">
-          <h2>{empty ? "Publish the first local release" : "Check the active publication"}</h2>
+          <h2>
+            {!empty
+              ? "Check the active publication"
+              : data.unfinished
+                ? "Check the pipeline before publishing"
+                : "Publish the first local release"}
+          </h2>
           <p>{empty ? "No active scored source" : data.message}</p>
-          <p>
-            {empty
-              ? "From the demo root, run "
-              : "Keep the current data root. Inspect candidates with "}
-            <code>{empty ? "retentionops events" : "retentionops releases"}</code>, then refresh.
-          </p>
+          {empty && data.unfinished ? (
+            <p>Confirm the previous process has stopped before starting another pipeline.</p>
+          ) : (
+            <p>
+              {empty
+                ? "From the demo root, run "
+                : "Keep the current data root. Inspect candidates with "}
+              <code>{empty ? "retentionops events" : "retentionops releases"}</code>, then refresh.
+            </p>
+          )}
           <a className="text-link" href="#pipeline-attempts">
             View attempts
           </a>
@@ -376,12 +386,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           {quality && <a href="#pipeline-attempts">View attempts</a>}
         </p>
       )}
-      {latest?.state === "running" && (
-        <p className="notice">
-          The last attempt has no recorded finish.{" "}
-          <a href="#pipeline-attempts">Check its status before retrying</a>.
-        </p>
-      )}
+      <UnfinishedNotice attempts={data.unfinished} />
       {quality && data.model_artifact_state !== "verified" && (
         <p className="notice">
           {artifactLabels[data.model_artifact_state]}. Scores remain readable. Check the model files

@@ -344,6 +344,16 @@ footer {
   margin-bottom: 18px;
   font-size: 14px;
 }
+.unfinished summary {
+  color: inherit;
+}
+.unfinished p {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.unfinished code {
+  user-select: all;
+}
 .error-state,
 .state-panel,
 .loading-state {
@@ -821,6 +831,7 @@ tbody tr:focus-within {
 .run-table :is(th, td):nth-child(5) {
   text-align: right;
 }
+.run-meta,
 .mobile-partition,
 .mobile-inputs {
   display: none;
@@ -1348,6 +1359,29 @@ body:has(dialog[open]) {
   .briefing-actions .button,
   .icon-button {
     min-height: 44px;
+  }
+  .run-table {
+    table-layout: fixed;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .run-table :is(th, td):is(:first-child, :nth-child(n + 4)) {
+    display: none;
+  }
+  .run-table :is(th, td) {
+    vertical-align: top;
+    padding-inline: 4px;
+  }
+  .run-table :is(th, td):nth-child(2) {
+    width: 56%;
+  }
+  .run-table :is(th, td):nth-child(3) {
+    text-align: right;
+  }
+  .run-meta {
+    display: block;
+    font-size: 12px;
+    margin-top: 2px;
   }
   .risk-table td {
     padding-block: 8px;

@@ -113,7 +113,7 @@ def publish(
                     [(version, *row) for row in encoded_snapshots],
                 )
         # Include read-side reconciliation in the same rollback boundary as activation.
-        release = verified_publication(conn, manifest, runs=[])
+        release = verified_publication(conn, manifest)
         activate(conn, release, run_id)
 
 

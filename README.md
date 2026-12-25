@@ -24,8 +24,9 @@ The fixed test evaluation and published scores do not change when you move the s
 
 System also reports publication checks, model-artifact integrity, source and label provenance,
 and actual pipeline attempts. Select the release link or expand **Source & artifact evidence**
-to inspect the identifiers and checksums. Serving uses local SQLite. Cloud and production
-authentication are not configured.
+to inspect the identifiers and checksums. A [missing finish](docs/OPERATIONS.md#investigate-an-unfinished-attempt)
+remains visible after ten newer successes. Verify the process before starting another writer.
+Serving uses local SQLite. Cloud and production authentication are not configured.
 
 | Web route | View |
 |---|---|

@@ -43,6 +43,24 @@ reconciled against their recorded combined total. Older score-only releases need
 rebuilt in a separate root to use the current workspace. Each read scans the selected
 release's materialized features; this fits the local demo scale.
 
+### Investigate an unfinished attempt
+
+1. Expand **no recorded finish** on System or above the Data & model history table. Note the
+   oldest run ID, stage and start time. The UI uses Bangkok time; the API returns UTC.
+2. Read `GET /api/v1/jobs` on the same local root. `items` contains the latest ten attempts.
+   `unfinished` counts all records with `state='running'` and no finish, and identifies the
+   oldest by start time and then run ID. It is `null` when no such record is available. The
+   same information appears on System and model status. If history cannot be read, check
+   `/ready` separately. A valid score publication does not prove that the writer finished.
+3. Check the launching terminal or supervisor, the process and the stage outputs. Never start
+   a second writer if the first might still be working. A start time, an old PID or a later
+   success cannot prove what happened. Preserve the root if completion is uncertain.
+4. Once the writer is confirmed stopped, verify `retentionops releases` and the expected
+   source or publication before deciding whether to replay. A replay creates a new attempt;
+   it cannot close a previous record. Do not edit the database to clear the notice. A process
+   killed without cleanup can leave this warning indefinitely. There is no automated retry,
+   lease, heartbeat or manual state-changing endpoint. [Rollover drill](evidence/ROP-021_2026-12-25.md).
+
 ### Inspect a review link after a release change
 
 1. Open `/?depth=20` and record the cutoff and model version under **Active release**.

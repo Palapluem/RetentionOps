@@ -20,6 +20,7 @@ evidence, branch and PR before implementation.
 - [Detect silent publication drift and restore a verified local release](https://github.com/Palapluem/RetentionOps/issues/26) — ROP-018; [clean-checkout and recovery evidence](evidence/ROP-018_2026-12-25.md). The API image excludes the training stack. The full Python audit remains blocked by [LightGBM #27](https://github.com/Palapluem/RetentionOps/issues/27).
 - [Recheck local AI reviews and link to release evidence](https://github.com/Palapluem/RetentionOps/issues/29) — ROP-019; [native Qwen3 test, release switch and mobile checks](evidence/ROP-019_2026-12-25.md).
 - [Redesign the workspace around review capacity](https://github.com/Palapluem/RetentionOps/issues/31) — ROP-020; [ranked cohort, keyboard review and restore drill](evidence/ROP-020_2026-12-25.md). Owner UX acceptance and human review remain open.
+- [Keep unfinished attempts visible beyond the latest ten](https://github.com/Palapluem/RetentionOps/issues/33) — ROP-021; [abrupt stop followed by ten successful source stages](evidence/ROP-021_2026-12-25.md). No automatic stale-run resolution.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

@@ -13,11 +13,13 @@ from .publication import (
     CohortPage,
     Contract,
     DataQualitySummary,
+    JobPage,
     ModelStatus,
     Overview,
     Probability,
     Publication,
     RunInfo,
+    UnfinishedAttempts,
     verified_publication,
 )
 from .storage import active_manifest, pinned_manifest
@@ -46,11 +48,6 @@ class RiskPage(Contract):
     items: list[RiskItem]
 
 
-class JobPage(Contract):
-    publication_present: bool
-    items: list[RunInfo]
-
-
 class CustomerDetail(Contract):
     customer_id: str
     model_version: str
@@ -70,10 +67,11 @@ class Workspace(Contract):
     status: ModelStatus
 
 
-def publication(conn, manifest=None, *, runs=None) -> Publication:
+def publication(conn, manifest=None, *, history: JobPage | None = None) -> Publication:
     if manifest is None:
         manifest = active_manifest(conn)
-    return verified_publication(conn, manifest, runs if runs is not None else _runs(conn))
+    # Score-only reads must not depend on the size or validity of unrelated job history.
+    return verified_publication(conn, manifest, history)
 
 
 def data_quality(conn, manifest) -> DataQualitySummary:
@@ -153,20 +151,30 @@ def risk(
     )
 
 
-def _runs(conn):
-    rows = conn.execute("SELECT * FROM pipeline_runs ORDER BY started_at DESC LIMIT 10")
-    return [RunInfo(**dict(row)) for row in rows]
-
-
-def jobs(conn):
+def jobs(conn) -> JobPage:
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    runs = _runs(conn) if "pipeline_runs" in tables else []
+    runs = []
+    unfinished = None
+    if "pipeline_runs" in tables:
+        rows = conn.execute(
+            "SELECT * FROM pipeline_runs ORDER BY started_at DESC, run_id DESC LIMIT 10"
+        )
+        runs = [RunInfo(**dict(row)) for row in rows]
+        # Count the full set before limiting the example. A newer success cannot close it.
+        oldest = conn.execute(
+            """SELECT COUNT(*) OVER () AS count, run_id AS oldest_run_id,
+                      mode AS oldest_mode, started_at AS oldest_started_at
+               FROM pipeline_runs WHERE state='running' AND finished_at IS NULL
+               ORDER BY started_at, run_id LIMIT 1"""
+        ).fetchone()
+        if oldest is not None:
+            unfinished = UnfinishedAttempts(**dict(oldest))
     publication = (
         bool(conn.execute("SELECT 1 FROM active_release WHERE slot=1").fetchone())
         if "active_release" in tables
         else False
     )
-    return JobPage(publication_present=publication, items=runs)
+    return JobPage(publication_present=publication, items=runs, unfinished=unfinished)
 
 
 def customer(conn, customer_id, version=None):
@@ -198,7 +206,7 @@ def customer(conn, customer_id, version=None):
 
 
 def workspace(conn, **filters):
-    release = publication(conn)
+    release = publication(conn, history=jobs(conn))
     return Workspace(
         overview=release.overview,
         risk=risk(conn, release, **filters),
