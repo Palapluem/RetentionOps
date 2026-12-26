@@ -25,6 +25,8 @@ evidence, branch and PR before implementation.
 - [Reject missing run transitions and verify source retry](https://github.com/Palapluem/RetentionOps/issues/37) — ROP-023; [CLI and HTTP retry drill](evidence/ROP-023_2026-12-26.md). Both lock audits remain blocking.
 - [Reconcile holdout metrics and served scores](https://github.com/Palapluem/RetentionOps/issues/39) — ROP-024; [ML reproduction and stack inventory](evidence/ROP-024_2026-12-26.md).
 - [Align intake and HTTP contracts](https://github.com/Palapluem/RetentionOps/issues/41) — ROP-025; [contract and integrated HTTP checks](evidence/ROP-025_2026-12-26.md).
+- [Check activation postconditions and workspace isolation](https://github.com/Palapluem/RetentionOps/issues/43) — ROP-026; [rollback and overlap tests](evidence/ROP-026_2026-12-26.md).
+- [Measure synthetic scale and reduce peak memory](https://github.com/Palapluem/RetentionOps/issues/45) — ROP-027; [paired measurements and verified read checks](evidence/ROP-027_2026-12-26.md).
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

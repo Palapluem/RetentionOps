@@ -151,6 +151,20 @@ To avoid overwriting an earlier experiment, pass `--root` and matching `RETENTIO
 Do not load joblib files from an untrusted source; they are executable serialization. The
 API never deserializes a model and has no write or arbitrary SQL endpoint.
 
+## Larger synthetic sources
+
+Keep each customer's events together when generating a new file. Order within a customer
+does not determine revision precedence. Never reorder an existing release: its ID depends
+on the original bytes. If a customer appears in separate blocks, intake and feature replay
+restart the scan and index a private temporary copy by customer. Allow roughly another
+source file's worth of space in the system temporary directory **in addition to** the
+workspace staging and output space. If scratch allocation fails, check the temporary
+volume, confirm the prior release with `/ready`, then retry with the same input.
+
+The pipeline keeps logical IDs and snapshots in memory. A single unusually large history
+can still dominate memory. The optional cloud adapter requests the full verified list.
+Use the [local scale probe](TESTING.md#local-scale-probe) before increasing demo size.
+
 ## Failed source/training/publication
 
 1. Stop the writer and inspect its error. Validation/training failures do not change the

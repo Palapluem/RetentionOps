@@ -38,6 +38,31 @@ The integrated local checkpoint is recorded in
 [System workspace evidence](evidence/SYSTEM_WORKSPACE_2026-11-07.md). Service liveness is
 independent of score readiness so the operational UI can show a first failed source run.
 
+## Local scale probe
+
+On macOS or Linux, activate the installed project environment. Run each size separately:
+
+```bash
+python -m pytest -q tests/test_scale.py
+for n in 650 2000 5000; do python scripts/measure_scale.py --customers "$n"; done
+python scripts/measure_scale.py --mode all --customers 5000 --samples 7
+```
+
+The probe writes a JSON report to stdout, not to the demo root. Each invocation starts one
+CLI child in a temporary directory. `events` generates subscription events; `all` is the
+legacy snapshot path. Limits: 50–10,000 customers and 1–100 timed samples per endpoint.
+CLI wall time includes process startup. Peak RSS is reported separately for the CLI child
+and the parent running the in-process API checks. Do not add the two peaks.
+
+After one warm-up per endpoint, the probe times System and a model-pinned workspace page.
+It checks readiness, artifact state, cohort and queue totals, and the first page against
+SQLite. These are TestClient timings, not network latency. When comparing two revisions,
+use the same probe, inputs, runtime and locks with each checkout's own Python interpreter.
+Compare the event, dataset, Parquet, publication and evaluation hashes as applicable. Model
+IDs include implementation changes and need not match across revisions. Repeat runs rather
+than treating a single timing or RSS value as a CI threshold.
+[Measurements, concurrency and limits](evidence/ROP-027_2026-12-26.md).
+
 ## Source attempt and retry drill
 
 Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.
