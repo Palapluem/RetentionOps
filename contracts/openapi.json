@@ -717,6 +717,63 @@
   },
   "components": {
     "schemas": {
+      "ActivitySummary": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "activity-windows-v1",
+            "title": "Schema Version"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_checked"
+            ],
+            "title": "Delivery"
+          },
+          "receipt_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Sha256"
+          },
+          "scored": {
+            "type": "integer",
+            "title": "Scored"
+          },
+          "comparable": {
+            "type": "integer",
+            "title": "Comparable"
+          },
+          "silent_30d": {
+            "type": "integer",
+            "title": "Silent 30D"
+          },
+          "sharp_decline": {
+            "type": "integer",
+            "title": "Sharp Decline"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "delivery",
+          "receipt_sha256",
+          "scored",
+          "comparable",
+          "silent_30d",
+          "sharp_decline"
+        ],
+        "title": "ActivitySummary"
+      },
       "Cohort": {
         "properties": {
           "as_of_date": {
@@ -1533,6 +1590,16 @@
             "type": "object",
             "title": "Quality"
           },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "features": {
             "items": {
               "type": "string"
@@ -1585,6 +1652,7 @@
           "evaluation_freeze",
           "source_complete_through",
           "quality",
+          "activity",
           "features",
           "limitations",
           "runs",

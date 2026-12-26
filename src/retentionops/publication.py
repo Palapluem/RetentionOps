@@ -118,6 +118,16 @@ class JobPage(Contract):
     unfinished: UnfinishedAttempts | None
 
 
+class ActivitySummary(Contract):
+    schema_version: Literal["activity-windows-v1"]
+    delivery: Literal["matched", "not_checked"]
+    receipt_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None
+    scored: int
+    comparable: int
+    silent_30d: int
+    sharp_decline: int
+
+
 class ModelStatus(Contract):
     data_mode: Literal["SYNTHETIC"] = "SYNTHETIC"
     model_version: str
@@ -137,6 +147,7 @@ class ModelStatus(Contract):
     evaluation_freeze: date
     source_complete_through: date | None
     quality: dict[str, int | str]
+    activity: ActivitySummary | None
     features: list[str]
     limitations: list[str]
     runs: list[RunInfo]
@@ -218,8 +229,20 @@ def _model_status(manifest, selection, history: JobPage | None):
         (row for row in selection.get("candidates", []) if row["candidate"] == candidate),
         {},
     )
+    activity = None
+    if "activity" in manifest["source"]:
+        activity = ActivitySummary.model_validate(manifest["source"]["activity"], strict=True)
+        if (
+            not events
+            or activity.scored != manifest["cohorts"]["test"]["rows"]
+            or not 0 <= activity.silent_30d <= activity.comparable <= activity.scored
+            or not 0 <= activity.sharp_decline <= activity.comparable
+            or (activity.delivery == "matched") != (activity.receipt_sha256 is not None)
+        ):
+            raise ValueError("Invalid activity evidence")
     return ModelStatus(
         model_version=manifest["model_version"],
+        activity=activity,
         model_family=selection.get("selected_model_family", "logistic_regression"),
         selected_candidate=candidate,
         selection_metric=selection.get("metric"),

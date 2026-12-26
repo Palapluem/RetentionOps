@@ -6,7 +6,7 @@ import json
 import tempfile
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from statistics import fmean
 
@@ -14,6 +14,7 @@ import numpy as np
 import sklearn
 from threadpoolctl import threadpool_limits
 
+from retentionops.activity import activity_at
 from retentionops.data import DEFAULT_AS_OF, FEATURES, Snapshot, sha256_file
 from retentionops.events import (
     Event,
@@ -55,20 +56,9 @@ def activity_window(history: list[Event], cutoff: date) -> ActivityWindow:
     ]
     if len(plans) != 1:
         raise ValueError("Expected one known subscription at the eligible cutoff")
-    start = max(plans[0].started_at, cutoff - timedelta(days=90))
-    relevant_ids = {
-        e.event_id
-        for e in history
-        if e.kind == "activity" and e.available_at <= cutoff and start <= e.occurred_at < cutoff
-    }
-    inputs = [e for e in known if e.event_id in relevant_ids]
-    days = {e.occurred_at for e in inputs if not e.deleted and start <= e.occurred_at < cutoff}
-    inputs.append(plans[0])
+    profile = activity_at(history, known, plans[0], cutoff)
     return ActivityWindow(
-        active_days=len(days),
-        exposed_days=(cutoff - start).days,
-        last_available=max(e.available_at for e in inputs),
-        revised_inputs=sum(e.revision > 1 for e in inputs),
+        profile.active_90d, profile.exposed_days, profile.latest_available, profile.revised_inputs
     )
 
 
@@ -90,7 +80,7 @@ def window_matrix(rows: list[Snapshot], histories: dict[str, list[Event]]) -> np
     return window_design(rows, histories)[0]
 
 
-def measure(labels: np.ndarray, scores: dict[str, np.ndarray]) -> dict:
+def measure(labels: np.ndarray, scores: dict[str, np.ndarray], *, challenger=CHALLENGER) -> dict:
     """Rows are in ascending customer ID order, including when probabilities tie."""
     capacity = {p: (len(labels) * p + 99) // 100 for p in DEPTHS}
     results = {}
@@ -110,7 +100,7 @@ def measure(labels: np.ndarray, scores: dict[str, np.ndarray]) -> dict:
         "capacity": capacity,
         "results": results,
         "displaced": {
-            ref: {p: len(queues[ref][p] - queues[CHALLENGER][p]) for p in DEPTHS}
+            ref: {p: len(queues[ref][p] - queues[challenger][p]) for p in DEPTHS}
             for ref in REFERENCES
         },
     }
@@ -162,8 +152,8 @@ def trial(customers: int, seed: int) -> dict:
         }
 
 
-def comparison(rows: list[dict], ref: str, *, primary: bool) -> dict:
-    pairs = [(r["results"][CHALLENGER], r["results"][ref]) for r in rows]
+def comparison(rows: list[dict], ref: str, *, primary: bool, challenger=CHALLENGER) -> dict:
+    pairs = [(r["results"][challenger], r["results"][ref]) for r in rows]
     ap = np.array([a["ap"] - b["ap"] for a, b in pairs])
     bounds = interval(ap)
     brier = fmean(a["brier"] - b["brier"] for a, b in pairs)
@@ -197,7 +187,12 @@ def comparison(rows: list[dict], ref: str, *, primary: bool) -> dict:
 
 
 def summarize(
-    rows: list[dict], seeds: range, *, primary: bool, arms: tuple[str, ...] = POLICIES
+    rows: list[dict],
+    seeds: range,
+    *,
+    primary: bool,
+    arms: tuple[str, ...] = POLICIES,
+    challenger: str = CHALLENGER,
 ) -> dict:
     if len(seeds) < 2 or [r["seed"] for r in rows] != list(seeds):
         raise ValueError("Missing, duplicated or reordered study seeds")
@@ -214,7 +209,9 @@ def summarize(
         "positives": sum(r["positives"] for r in rows),
         "v3_choices": Counter(r["v3_choice"] for r in rows),
         "policies": policies,
-        "lr90_vs": {ref: comparison(rows, ref, primary=primary) for ref in REFERENCES},
+        f"{challenger}_vs": {
+            ref: comparison(rows, ref, primary=primary, challenger=challenger) for ref in REFERENCES
+        },
     }
 
 
