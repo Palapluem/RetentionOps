@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field
 
+from .data import parse_source_object
 from .serving import Contract, DataQualitySummary
 from .system_status import SystemStatus
 
@@ -46,6 +47,7 @@ UnavailableReason = Literal[
     "rate_limited",
     "invalid_response",
     "unsafe_runtime_url",
+    "local_only_unverified",
 ]
 
 
@@ -176,6 +178,30 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _LocalOnlyUnverified(Exception):
+    pass
+
+
+def _require_local_only(opener: urllib.request.OpenerDirector) -> None:
+    # A loopback daemon can still proxy a model alias to the cloud. No facts in this GET.
+    request = urllib.request.Request("http://127.0.0.1:11434/api/status")
+    try:
+        with opener.open(request, timeout=2) as response:
+            raw = response.read(4097)
+        if len(raw) > 4096:
+            raise _LocalOnlyUnverified
+        status = parse_source_object(raw.decode("utf-8").strip())
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        raise _LocalOnlyUnverified from exc
+    except (ValueError, RecursionError) as exc:
+        raise _LocalOnlyUnverified from exc
+    cloud = status.get("cloud")
+    if "error" in status or not isinstance(cloud, dict) or cloud.get("disabled") is not True:
+        raise _LocalOnlyUnverified
+
+
 def _request_model(
     *, base_url: str, model: str, facts: dict, observations: list[str], next_steps: list[str]
 ) -> dict:
@@ -197,7 +223,8 @@ def _request_model(
     )
     request_body = json.dumps(
         {
-            "model": model,
+            # Bind this particular chat to local weights even if the daemon restarts.
+            "model": model.removesuffix(":local") + ":local",
             "messages": [
                 {"role": "system", "content": instructions},
                 {"role": "user", "content": content},
@@ -220,17 +247,25 @@ def _request_model(
     )
     # Ignore proxy environment variables so even misconfigured HTTP_PROXY cannot forward facts.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    _require_local_only(opener)
     with opener.open(request, timeout=45) as response:
         raw = response.read(16_385)
     if len(raw) > 16_384:
         raise ValueError("Model response exceeds the local output bound")
-    response_body = json.loads(raw)
-    if not isinstance(response_body, dict) or not isinstance(response_body.get("message"), dict):
-        raise ValueError("Model response has an invalid shape")
-    content = response_body["message"].get("content")
+    response_body = parse_source_object(raw.decode("utf-8").strip())
+    message = response_body.get("message")
+    if (
+        response_body.get("done") is not True
+        or {"remote_model", "remote_host", "error"} & response_body.keys()
+        or not isinstance(message, dict)
+        or message.get("role") != "assistant"
+        or message.get("tool_calls") not in (None, [])
+    ):
+        raise ValueError("Expected one completed local assistant reply")
+    content = message.get("content")
     if not isinstance(content, str) or len(content) > 4_096:
         raise ValueError("Model response has an invalid shape")
-    selection = _ModelSelection.model_validate_json(content)
+    selection = _ModelSelection.model_validate(parse_source_object(content.strip()), strict=True)
     if (
         len(selection.observation_ids) != len(set(selection.observation_ids))
         or any(value not in observations for value in selection.observation_ids)
@@ -323,9 +358,13 @@ def generate_insight(read_status: Callable[[], SystemStatus]) -> LocalInsight:
         )
     base_url = os.getenv("RETENTIONOPS_OLLAMA_URL", "http://127.0.0.1:11434")
     model = os.getenv("RETENTIONOPS_OLLAMA_MODEL", "qwen3:4b-instruct")
-    if not _base_url_is_local(base_url) or not re.fullmatch(r"[a-z0-9][a-z0-9._:-]{0,79}", model):
-        return _unavailable("unsafe_runtime_url")
-    if model.endswith(":cloud") or model.endswith("-cloud"):
+    name = model.removesuffix(":local")
+    if (
+        not _base_url_is_local(base_url)
+        or len(model) > 80
+        or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*(?::[a-z0-9][a-z0-9._-]*)?", name)
+        or name.endswith((":cloud", "-cloud", ":local"))
+    ):
         return _unavailable("unsafe_runtime_url")
 
     available_observations = _observation_ids(summary)
@@ -353,6 +392,8 @@ def generate_insight(read_status: Callable[[], SystemStatus]) -> LocalInsight:
             return _unavailable(
                 "timeout" if isinstance(exc.reason, TimeoutError) else "runtime_unavailable"
             )
+        except _LocalOnlyUnverified:
+            return _unavailable("local_only_unverified")
         except (ValueError, TypeError, KeyError, RecursionError):
             return _unavailable("invalid_response")
         except (OSError, HTTPException):

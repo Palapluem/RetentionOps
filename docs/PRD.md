@@ -19,7 +19,7 @@ and Next.js. Public demonstrations use generated synthetic accounts exclusively.
 |---|---|---|
 | Source intake | Synthetic CSV and JSONL event intake, source identity, immutable hash/quality manifests, idempotent replay | Authorized source-specific GCS/BigQuery ingestion and reconciliation |
 | Features | Event-derived point-in-time features and mature synthetic renewal labels; legacy snapshot smoke path retained | Real-source event mapping, independent label/correction policy and production warehouse transforms |
-| Training | Logistic Regression, bounded LightGBM comparison selected by validation AP, constant prior, 3 temporal cohorts | Comparison and promotion on authorized sources; reproducible cloud training |
+| Training | Logistic Regression, bounded histogram boosting comparison selected by validation AP, constant prior, 3 temporal cohorts | Comparison and promotion on authorized sources; reproducible cloud training |
 | Model lineage | Data/code/config/dependencies/model hashes | GCS versioned artifacts, reproducible cloud training |
 | Scores | Atomic local features/scores/run success, immutable replay/conflict checks and active-release isolation | Idempotent BigQuery batch scoring |
 | API | Typed overview/risk/cohorts/model status/details/jobs, consistent workspace and independent System status | Access-controlled Cloud Run service and governed views |

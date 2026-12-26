@@ -208,9 +208,9 @@ def test_an_incomplete_event_source_cannot_be_served_as_a_snapshot(tmp_path, fie
     assert_publication_blocked(tmp_path)
 
 
-def test_lightgbm_must_not_use_reference_model_metrics_when_selected_metrics_are_lost(tmp_path):
+def test_histogram_must_not_use_reference_model_metrics_when_selected_metrics_are_lost(tmp_path):
     manifest = run_pipeline(tmp_path, customers=100, seed=2)
-    assert manifest["selection"]["selected_model_family"] == "lightgbm"
+    assert manifest["selection"]["selected_model_family"] == "hist_gradient_boosting"
     del manifest["metrics"]["test"]["selected_model"]
     replace_manifest(tmp_path, manifest)
     assert_publication_blocked(tmp_path)

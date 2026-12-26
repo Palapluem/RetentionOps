@@ -9,8 +9,8 @@ to the same cross-cohort label embargo; a label is available no earlier than cut
 
 | Partition | Cutoffs | Latest label maturity | Role |
 |---|---|---|---|
-| Train | 2026-06-30, 2026-07-31 | 2026-08-30 | Fit Logistic Regression, LightGBM candidates and constant prior |
-| Validation | 2026-08-31 | 2026-09-30 | Select model family and LightGBM configuration by average precision |
+| Train | 2026-06-30, 2026-07-31 | 2026-08-30 | Fit Logistic Regression, histogram boosting candidates and constant prior |
+| Validation | 2026-08-31 | 2026-09-30 | Select model family and histogram configuration by average precision |
 | Test | 2026-09-30 | 2026-10-30 | Evaluate the frozen selection and reference baselines once |
 
 An older partition's labels must be available by the next cutoff (equality is allowed at
@@ -20,20 +20,23 @@ including June and July separately. Older releases retain their original trainin
 this is an out-of-time test, not a cold-start/unseen-customer evaluation.
 
 Logistic Regression uses train-only StandardScaler, fixed C=1, max_iter=500 and the run seed.
-LightGBM uses a bounded, predeclared three-row grid (leaves/depth 3/2 and 7/3, learning
-rates 0.05 and 0.03, 80–160 estimators and minimum child sizes 20–40). It runs on one CPU
-thread with a fixed seed, `deterministic=True` and `force_col_wise=True`. Preprocessing and
-all candidate fits use the train cohort only; validation average precision selects both the
-model family and, when applicable, the LightGBM row. Exact ties keep Logistic Regression,
+Protocol `temporal-v3-histogram-selection` compares three scikit-learn
+[`HistGradientBoostingClassifier`](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingClassifier.html)
+configurations, with log loss and a fixed seed. In order, `(max_leaf_nodes, max_depth,
+learning_rate, max_iter, min_samples_leaf)` are `(3, 2, .05, 80, 20)`, `(7, 3, .05, 100, 20)`
+and `(7, 3, .03, 160, 40)`. Disable early stopping so increasing the cohort size cannot
+introduce a random validation split. Limit OpenMP to one thread during fitting and scoring.
+Preprocessing and all candidate fits use train only. Validation average precision selects
+the model family and, when applicable, the histogram row. Exact ties keep Logistic Regression,
 then the earlier grid row. There is no test-based selection and no train+validation refit.
 `DummyClassifier(strategy="prior")` predicts the train positive rate as a constant reference.
 Do not interpret its top-k ties as evidence of useful ranking.
 
-Validation records average precision for Logistic Regression, each LightGBM candidate and
+Validation records average precision for Logistic Regression, each histogram candidate and
 the constant-prior reference; full validation diagnostics are also retained. After selection
 is frozen, test reports the selected model plus reference models not already represented by
-that selection: constant-prior always, and Logistic Regression when LightGBM wins. Unselected
-LightGBM candidates are not evaluated on test. Metrics are average precision, ROC-AUC, log
+that selection: constant-prior always, and Logistic Regression when a tree ensemble wins.
+Unselected tree candidates are not evaluated on test. Metrics are average precision, ROC-AUC, log
 loss, Brier, precision/recall at top 10%, positive count/rate and five calibration bins.
 Before evaluation, check that both binary classes are present and the probability vector
 aligns with the labels and contains only finite values in [0, 1]. Training sorts observations
@@ -60,7 +63,7 @@ agree with the stored top-k evaluation; the 100% point must include all test pos
 Do not use these points to tune a model, promise campaign impact or select a live policy.
 
 Model identity hashes dataset, implementation source, feature schema, all candidate and
-selected configurations, Python and relevant package versions (including LightGBM), seed and
+selected configurations, Python and relevant package versions (including threadpoolctl), seed and
 freeze date. The immutable manifest records each validation candidate/AP, the selected family
 and parameters, selected-model test metrics, model checksum, training timestamp, cohort counts,
 overlap, source rights and limitations. The existing transactional SQLite publisher stores
@@ -72,4 +75,7 @@ These metrics are synthetic smoke measurements. They do not establish prospectiv
 production calibration, KKBox performance or campaign uplift. Cloud batch scoring, BigQuery
 MERGE, Cloud Run jobs, remote artifact registry, calibration tuning and real-data promotion
 remain gated by source rights and cloud readiness in issue #2. See [model card](MODEL_CARD.md)
-and [the recorded synthetic run](evidence/ML_LIGHTGBM_2026-11-04.md).
+and the [paired candidate evaluation](evidence/ROP-030_2026-12-26.md). Historical v2
+[LightGBM results](evidence/ML_LIGHTGBM_2026-11-04.md) describe the prior trainer. V1 and
+v2 retain their original verification rules. Restoring a verified release reads its
+materialized scores; training again on v3 always creates a different identity from v2.

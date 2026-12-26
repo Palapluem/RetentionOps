@@ -201,7 +201,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+                  "pattern": "^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
                 },
                 {
                   "type": "null"
@@ -442,7 +442,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+                  "pattern": "^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
                 },
                 {
                   "type": "null"
@@ -651,7 +651,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "pattern": "^synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}$"
+                  "pattern": "^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
                 },
                 {
                   "type": "null"
@@ -1360,7 +1360,8 @@
                   "runtime_busy",
                   "rate_limited",
                   "invalid_response",
-                  "unsafe_runtime_url"
+                  "unsafe_runtime_url",
+                  "local_only_unverified"
                 ]
               },
               {
@@ -1401,7 +1402,8 @@
             "type": "string",
             "enum": [
               "logistic_regression",
-              "lightgbm"
+              "lightgbm",
+              "hist_gradient_boosting"
             ],
             "title": "Model Family"
           },

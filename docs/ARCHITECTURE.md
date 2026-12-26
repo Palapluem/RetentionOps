@@ -8,7 +8,7 @@ flowchart LR
   I --> R[(Immutable event release + quality manifest)]
   R --> F[Point-in-time features + mature renewal labels]
   F --> Q[(Immutable CSV / typed Parquet feature release)]
-  Q --> T[Train-only Logistic Regression + bounded LightGBM candidates]
+  Q --> T[Train-only Logistic Regression + bounded histogram boosting candidates]
   T --> E[Validation-only selection, then frozen test evaluation]
   E --> M[(Immutable selected model + source lineage)]
   E --> P[Atomic publication]
@@ -47,7 +47,8 @@ A workspace request reads the active manifest and views within one read transact
 preventing mixed model releases. Customer detail requests pin the displayed model version.
 Every model entrypoint records an attempt, and conflicting replays of features or scores
 reject before changing the active release. Model status exposes the selected family,
-candidate, configuration and validation AP for Logistic Regression and LightGBM releases.
+candidate, configuration and validation AP for Logistic Regression, histogram boosting and
+historical LightGBM releases. API and restore use published scores, not executable models.
 
 Local constraints: the event adapter accepts only the synthetic event schema and IDs; it is
 not a real-data/KKBox source adapter. One pipeline writer per root; CSV intake materializes in
@@ -80,7 +81,7 @@ flowchart TB
   I --> B[(BigQuery bronze)]
   B --> F[Polars/PyArrow + SQL normalization and PIT features]
   F --> Q[(BigQuery silver/gold/analytics/features)]
-  Q --> T[Cloud Run training job: Logistic / LightGBM]
+  Q --> T[Cloud Run training job: approved candidates only]
   T --> M[(GCS model + experiment manifests)]
   M --> P[Cloud Run scoring job]
   Q --> P

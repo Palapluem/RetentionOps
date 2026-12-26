@@ -86,10 +86,38 @@ test("home shows the actual local system release and source boundary", async ({
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await expect(page).toHaveURL(/\/overview$/);
   await expect(page.getByRole("heading", { name: "Holdout evaluation" })).toBeVisible();
-  const estimator =
-    actual.active_release.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression";
+  const family: NonNullable<SystemData["active_release"]>["model_family"] =
+    actual.active_release.model_family;
+  const estimator = {
+    logistic_regression: "Logistic Regression",
+    hist_gradient_boosting: "Histogram Gradient Boosting",
+    lightgbm: "LightGBM",
+  }[family];
   await expect(page.locator(".evaluation .subtle-label")).toHaveText(estimator);
 });
+
+for (const [family, label] of [
+  ["hist_gradient_boosting", "Histogram Gradient Boosting"],
+  ["lightgbm", "LightGBM"],
+] as const) {
+  test(`System and workspace identify ${label} without assuming Logistic Regression`, async ({
+    page,
+    request,
+  }) => {
+    const system = await (await request.get("/api/retention/system-status")).json();
+    system.active_release.model_family = family;
+    const workspace = await (await request.get("/api/retention/workspace")).json();
+    workspace.status.model_family = family;
+    await page.route("**/api/retention/system-status", (route) => route.fulfill({ json: system }));
+    await page.route("**/api/retention/workspace*", (route) => route.fulfill({ json: workspace }));
+    await page.goto("/");
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+    await page.goto("/overview");
+    await expect(page.locator(".evaluation .subtle-label")).toHaveText(label);
+    await page.goto("/status");
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  });
+}
 
 test("System distinguishes legacy checks and shows restore attempts", async ({ page, request }) => {
   const system = await (await request.get("/api/retention/system-status")).json();
@@ -248,6 +276,16 @@ test("local AI being unavailable leaves the System dashboard usable", async ({ p
   await page.getByRole("button", { name: "Generate insight" }).click();
   await expect(page.getByRole("status")).toContainText("local Ollama runtime is not responding");
   await expect(page.getByRole("heading", { name: "Data quality & model health" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+});
+
+test("unverified Ollama local-only mode provides safe recovery guidance", async ({ page }) => {
+  await page.route("**/api/retention/insights", (route) =>
+    route.fulfill({ json: { status: "unavailable", reason: "local_only_unverified" } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Generate insight" }).click();
+  await expect(page.getByRole("status")).toContainText("OLLAMA_NO_CLOUD=1");
   await expect(page.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
 });
 

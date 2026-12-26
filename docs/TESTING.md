@@ -7,7 +7,7 @@
 | Training | Explicit calendar cohorts, both classes, scaler fitted on train, fixed baseline comparison, validation-label changes may change candidate/config while holdout-label changes cannot |
 | Artifact/lineage | Model/data/code/config/dependency identity; checksum corruption rejected; serialized model scores reconcile |
 | Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
-| API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected LightGBM consistency, bounds, stable risk sort/pagination, no mixed active version |
+| API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected histogram and historical family consistency, bounds, stable risk sort/pagination, no mixed active version |
 | Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
 | Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
@@ -104,9 +104,10 @@ separately. The HTTP checks compare the active scores across failure and replay.
 [Reproduction and results](evidence/ROP-023_2026-12-26.md).
 
 CI verifies the event publication over HTTP before auditing the Python locks. Once the audit
-tools are installed, both audit steps run even if a prior check failed, unless the run is
-cancelled. Either audit can fail the Python job. A passing cloud lock does not clear a finding
-in the default lock.
+tools are installed, all three lock audits and a clean combined installation audit run even
+if a prior check failed, unless cancelled. CI also audits the installed API when installation
+succeeds. Each gate is blocking. The fresh combined audit checks only the actual third-party
+distributions, before adding the unpublished project. See [ROP-030](evidence/ROP-030_2026-12-26.md).
 
 ## Capacity and queue drill
 
@@ -123,6 +124,9 @@ See [ROP-020 evidence](evidence/ROP-020_2026-12-25.md).
 
 Follow [README verification](../README.md#verify) through the web build and Chromium install.
 Start the [local model](../README.md#optional-local-ai-insight-no-api-key) with cloud disabled.
+Verify that `GET /api/status` reports `cloud.disabled: true`. A runtime without this status
+must not receive a chat. The mocked checks in `tests/test_local_ai.py` also cover ambiguous
+JSON, remote metadata, tool requests, redacted outcome logs and status changes.
 From the repository root with the Python environment active, run:
 
 ```bash

@@ -259,7 +259,11 @@ against their locks inside the images. The API installs only binary wheels from 
 hash lock, including pinned `pip` and `setuptools`. Building the API target with BuildKit
 does not require the pipeline wheelhouse. For a local API-only install see the
 [serving instructions](../README.md#serve-an-existing-synthetic-publication-without-training-tools).
-The full training lock remains subject to [the unresolved audit](https://github.com/Palapluem/RetentionOps/issues/27). Stop with `docker compose down`;
+To evaluate the [LightGBM-free candidate](evidence/ROP-030_2026-12-26.md), rebuild both
+images and use a separate Compose project. A v2 reader does not know the v3 protocol, even
+for a Logistic Regression winner. To roll back, restore the verified v2 publication with
+the newer CLI **before** changing the reader. Do not reinstall the affected trainer or
+rewrite model files. Stop with `docker compose down`;
 that retains the local demo volume. `docker compose down --volumes` deliberately removes
 that generated demo state, so use it only when the owner intends to discard it. No host
 source directory is mounted into the container.
@@ -310,8 +314,13 @@ rows`; it is not a measured campaign conversion rate. The holdout is synthetic a
 Only **Generate insight** requests inference. The Next.js proxy checks the exact origin
 and approved loopback host on port 3000 or 3100. It discards caller input and sends a fixed
 action header to the API. The review curve, slider position, filters and individual rows are
-not part of the prompt. The API constructs it from approved aggregates and calls
-`http://127.0.0.1:11434/api/chat` without environment proxies. Neither POST follows redirects.
+not part of the prompt. Before sending any aggregates, the API requests
+`http://127.0.0.1:11434/api/status` without a body. It requires the boolean
+`cloud.disabled: true` and appends `:local` once to the model name on `/api/chat`.
+Neither request follows redirects or uses environment proxies. Only trust a local operator's
+Ollama installation: loopback and the runtime's own status are not authentication.
+When INFO logging for `retentionops.api` is enabled, each insight route invocation records
+an outcome code, not the facts, user input or reply. This is not a durable audit history.
 Each API process admits one inference at a time, with at least 10 seconds between starts.
 Compose leaves the host model disconnected. Use the native setup for local inference.
 
@@ -333,6 +342,9 @@ OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
 ollama pull qwen3:4b-instruct
 ```
 
+Check `curl --noproxy '*' http://127.0.0.1:11434/api/status` after restarting. If
+`local_only_unverified` appears, verify that the running daemon has cloud disabled and supports
+that endpoint and the `:local` suffix. Leave insights off rather than bypassing the check.
 Then start the API and Next.js app using the native steps in README. Do not change Ollama's host
 binding to `0.0.0.0`. A missing runtime/model, timeout, busy inference slot, cooldown, or invalid
 model response appears as an optional AI status and leaves the regular dashboard usable. Model
@@ -352,7 +364,7 @@ before replaying; automatic stale-job reconciliation/cloud orchestration is not 
 A replay records a new attempt but retains the immutable model training timestamp.
 
 Data & model status reports the selected family, candidate, parameters and recorded validation AP,
-including LightGBM-selected releases. Overview and customer details use that selected release.
+including historical LightGBM-selected releases. Overview and customer details use that selected release.
 Risk filters and pagination are encoded in the URL; links can be reloaded or shared.
 
 Web uses a fixed server-side API URL, allowlisted read routes and no-store responses.

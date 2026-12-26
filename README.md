@@ -8,7 +8,7 @@ authentication and release gates remain open. No cloud resources have been provi
 ```text
 Synthetic JSONL → staged validation → immutable source release
   → known-at-cutoff revisions → point-in-time CSV / typed Parquet features
-  → train-only Logistic Regression / bounded LightGBM candidates
+  → train-only Logistic Regression / bounded sklearn histogram boosting candidates
   → validation-only selection → frozen test evaluation + constant-prior reference
   → immutable selected model → atomic features / scores / successful run publication
   → typed FastAPI workspace → same-origin Next.js proxy → analyst workspace
@@ -55,14 +55,18 @@ API/web healthchecks allow startup on a fresh volume, where System shows an empt
 Run the pipeline and refresh to inspect the published release. `/ready` remains the separate
 score-readiness check and returns 503 until a valid release exists.
 
-The API build uses `requirements-api.lock` and does not need training wheels. The training
-environment still has an [open LightGBM audit finding](https://github.com/Palapluem/RetentionOps/issues/27).
-Do not import external models.
+The API build uses `requirements-api.lock` and does not need training wheels. This
+[review candidate](docs/evidence/ROP-030_2026-12-26.md) replaces LightGBM in **new training**
+with scikit-learn's `HistGradientBoostingClassifier`. It does not patch
+[older environments](https://github.com/Palapluem/RetentionOps/issues/27). Use a fresh venv or
+rebuild the image. Existing verified LightGBM scores remain readable without loading the model.
+Keep experiments in a separate data root or Compose project until the owner approves the change.
 
 ### Serve an existing synthetic publication without training tools
 
 From the checkout, use a fresh Python 3.11 environment. Point `RETENTIONOPS_ROOT` at the
 existing demo root (the parent of `artifacts/`). Without a publication `/ready` returns 503.
+Do not import external models.
 
 ```bash
 python3.11 -m venv .venv-api
@@ -73,8 +77,8 @@ PYTHONPATH=src .venv-api/bin/python -m uvicorn retentionops.api:app --host 127.0
 ```
 
 Do not install the full project or run the pipeline in `.venv-api`. Keep one local API worker
-and one pipeline writer per root. This environment can serve verified scores from either
-model family without deserializing a model. A 503 with `Retry-After: 1` means verification
+and one pipeline writer per root. This environment can serve verified scores from all
+supported families without deserializing a model. A 503 with `Retry-After: 1` means verification
 is busy. [Check service status](docs/OPERATIONS.md#concurrent-workspace-reads) before treating
 a 503 without that header as a capacity issue.
 
@@ -124,8 +128,11 @@ it does not require an account, API key, or hosted credits. The
 2.0 at about 2.5 GB. Model files stay in the local Ollama directory outside Git and Docker.
 Native Ollama can use Apple Metal. The local API defaults to `http://127.0.0.1:11434`.
 
-The integration uses Ollama's documented [local chat API](https://docs.ollama.com/api/chat)
-and [local-only configuration](https://docs.ollama.com/faq).
+Use a trusted Ollama build that supports `GET /api/status` and the `:local` model suffix.
+The API checks for `cloud.disabled: true` **before** each chat; otherwise it sends no prompt.
+Older runtimes may need updating. See [local operations](docs/OPERATIONS.md), the
+[AI boundary review](docs/evidence/ROP-030_AGENT_SECURITY_2026-12-26.md) and Ollama's
+[local-only configuration](https://docs.ollama.com/faq).
 
 This is optional local inference, not a production AI service. Generated observations are
 advisory, use synthetic holdout metrics, and do not establish live performance, causation, or
@@ -174,6 +181,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --require-hashes -r requirements.lock
 python -m pip install --no-deps --no-build-isolation -e .
+python -I scripts/check_python_inventory.py requirements.lock --project pyproject.toml
 retentionops events --customers 650
 python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000
 ```

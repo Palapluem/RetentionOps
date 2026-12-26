@@ -85,6 +85,15 @@ jobs:
       - name: Audit optional cloud lock
         if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
         run: python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip --strict
+      - name: Audit installed training and cloud packages without the unpublished project
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: |
+          python -m venv "$RUNNER_TEMP/deps"
+          source "$RUNNER_TEMP/deps/bin/activate"
+          python -m pip install --require-hashes -r requirements.lock -r requirements-cloud.lock
+          python -m pip check
+          python -I scripts/check_python_inventory.py requirements.lock requirements-cloud.lock
+          python -m pip_audit --local --strict
   container:
     name: Container synthetic E2E
     runs-on: ubuntu-latest
@@ -99,7 +108,7 @@ jobs:
         run: |
           docker compose exec -T api python - <<'PY'
           from importlib.util import find_spec
-          for name in ('lightgbm', 'sklearn', 'joblib', 'numpy', 'scipy', 'polars', 'pytest', 'httpx2', 'pip_audit'):
+          for name in ('lightgbm', 'sklearn', 'threadpoolctl', 'joblib', 'numpy', 'scipy', 'polars', 'pytest', 'httpx2', 'pip_audit'):
               assert find_spec(name) is None, name
           PY
       - name: Verify the first failed source intake remains observable

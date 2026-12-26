@@ -89,10 +89,10 @@ def test_failed_pipeline_retains_the_verified_active_publication(publication, mo
         assert active_manifest(conn) == manifest
 
 
-def test_selected_lightgbm_release_agrees_across_api_views_and_pinned_detail(tmp_path):
+def test_selected_histogram_release_agrees_across_api_views_and_pinned_detail(tmp_path):
     manifest = run_pipeline(tmp_path, customers=100, seed=2)
     selection = manifest["selection"]
-    assert selection["selected_model_family"] == "lightgbm"
+    assert selection["selected_model_family"] == "hist_gradient_boosting"
     client = TestClient(create_app(tmp_path))
     system_response = client.get("/api/v1/system-status")
     workspace_response = client.get("/api/v1/workspace?limit=5")
@@ -130,7 +130,7 @@ def test_selected_lightgbm_release_agrees_across_api_views_and_pinned_detail(tmp
     assert sum(item["eligible"] for item in quality["cohorts"]) == quality["feature_rows"]
     assert system["source_truth"]["status"] == "simulated"
     assert system["source_truth"]["external_source_connected"] is False
-    assert model["model_family"] == "lightgbm"
+    assert model["model_family"] == "hist_gradient_boosting"
     assert model["selected_candidate"] == selection["selected_candidate"]
     assert model["selected_parameters"] == selection["selected_parameters"]
     assert model["selection_metric"] == selection["metric"]

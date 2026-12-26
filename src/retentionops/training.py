@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from lightgbm import LGBMClassifier
 from sklearn.base import BaseEstimator
 from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     average_precision_score,
@@ -17,30 +17,31 @@ from sklearn.metrics import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from threadpoolctl import threadpool_limits
 
 from .data import CUTOFFS, FEATURES, Snapshot
 
-LIGHTGBM_GRID = (
+HISTOGRAM_GRID = (
     {
-        "num_leaves": 3,
+        "max_leaf_nodes": 3,
         "max_depth": 2,
         "learning_rate": 0.05,
-        "n_estimators": 80,
-        "min_child_samples": 20,
+        "max_iter": 80,
+        "min_samples_leaf": 20,
     },
     {
-        "num_leaves": 7,
+        "max_leaf_nodes": 7,
         "max_depth": 3,
         "learning_rate": 0.05,
-        "n_estimators": 100,
-        "min_child_samples": 20,
+        "max_iter": 100,
+        "min_samples_leaf": 20,
     },
     {
-        "num_leaves": 7,
+        "max_leaf_nodes": 7,
         "max_depth": 3,
         "learning_rate": 0.03,
-        "n_estimators": 160,
-        "min_child_samples": 40,
+        "max_iter": 160,
+        "min_samples_leaf": 40,
     },
 )
 
@@ -120,6 +121,14 @@ def train_selected(
     records: list[Snapshot], seed: int
 ) -> tuple[BaseEstimator, dict, list[Snapshot], np.ndarray]:
     cohorts = temporal_split(records)
+    # Histogram fitting and prediction use OpenMP, not an estimator n_jobs option.
+    with threadpool_limits(limits=1, user_api="openmp"):
+        return _fit_and_evaluate(cohorts, seed)
+
+
+def _fit_and_evaluate(
+    cohorts: dict[str, list[Snapshot]], seed: int
+) -> tuple[BaseEstimator, dict, list[Snapshot], np.ndarray]:
     x_train, y_train = matrix(cohorts["train"])
     logistic = Pipeline(
         [
@@ -144,25 +153,23 @@ def train_selected(
         }
     ]
     fitted_models: dict[str, BaseEstimator] = {"logistic_regression": logistic}
-    for index, grid_parameters in enumerate(LIGHTGBM_GRID, start=1):
-        candidate_name = f"lightgbm_{index:03d}"
+    for index, grid_parameters in enumerate(HISTOGRAM_GRID, start=1):
+        candidate_name = f"hgb_{index:03d}"
         parameters = {
             **grid_parameters,
-            "objective": "binary",
+            "loss": "log_loss",
             "random_state": seed,
-            "deterministic": True,
-            "force_col_wise": True,
-            "n_jobs": 1,
-            "verbosity": -1,
+            # Never carve out an implicit random validation split at larger cohort sizes.
+            "early_stopping": False,
         }
-        model = LGBMClassifier(**parameters)
+        model = HistGradientBoostingClassifier(**parameters)
         model.fit(x_train, y_train)
         candidate_metrics = evaluate(y_validation, model.predict_proba(x_validation)[:, 1])
         validation_metrics[candidate_name] = candidate_metrics
         candidate_results.append(
             {
                 "candidate": candidate_name,
-                "model_family": "lightgbm",
+                "model_family": "hist_gradient_boosting",
                 "parameters": parameters,
                 "average_precision": candidate_metrics["average_precision"],
             }
@@ -170,7 +177,7 @@ def train_selected(
         fitted_models[candidate_name] = model
 
     # Select only on validation average precision. A tie retains the simpler LR candidate;
-    # subsequent exact ties retain the earlier, smaller LightGBM grid entry.
+    # subsequent exact ties retain the earlier histogram grid entry.
     winner = max(
         enumerate(candidate_results),
         key=lambda item: (item[1]["average_precision"], -item[0]),

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   type DataQualitySummary,
+  modelNames,
   number,
   percent,
   readData,
@@ -172,7 +173,7 @@ function ReleaseEvidence({ data }: { data: SystemData }) {
   const stages = [
     ["Source", active.event_release_id ? "Synthetic events" : "Synthetic snapshots"],
     ["Features", `${active.features.length} approved inputs`],
-    ["Model", active.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression"],
+    ["Model", modelNames[active.model_family]],
     ["Scores", `${number(quality.scored_rows)} rows reconciled`],
     ["Read API", "Responding"],
   ];

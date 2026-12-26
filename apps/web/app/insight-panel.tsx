@@ -25,6 +25,8 @@ const insightReason: Record<NonNullable<LocalInsight["reason"]>, string> = {
   runtime_busy: "Another local insight is being generated. Wait for it to finish.",
   rate_limited: "Wait 10 seconds between local insight requests, then retry.",
   invalid_response: "The local model returned an unsupported response. No insight was shown.",
+  local_only_unverified:
+    "Ollama could not confirm local-only mode. Restart it with OLLAMA_NO_CLOUD=1 and check /api/status.",
   unsafe_runtime_url:
     "The model endpoint is outside the approved local boundary. Use the native local setup.",
 };

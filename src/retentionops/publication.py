@@ -121,7 +121,7 @@ class JobPage(Contract):
 class ModelStatus(Contract):
     data_mode: Literal["SYNTHETIC"] = "SYNTHETIC"
     model_version: str
-    model_family: Literal["logistic_regression", "lightgbm"]
+    model_family: Literal["logistic_regression", "lightgbm", "hist_gradient_boosting"]
     selected_candidate: str
     selection_metric: str | None
     validation_average_precision: Probability | None

@@ -19,6 +19,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Customer,
   type JobPage,
+  modelNames,
   number,
   percent,
   ReviewConflict,
@@ -447,9 +448,7 @@ function Evaluation({ data }: { data: WorkspaceData }) {
     <section className="panel evaluation">
       <div className="section-heading">
         <h2>Holdout evaluation</h2>
-        <span className="subtle-label">
-          {data.status.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression"}
-        </span>
+        <span className="subtle-label">{modelNames[data.status.model_family]}</span>
       </div>
       <dl className="evaluation-grid">
         <div>
@@ -591,7 +590,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
           <h2>Model release</h2>
           <dl className="lineage">
             <dt>Estimator</dt>
-            <dd>{s.model_family === "lightgbm" ? "LightGBM" : "Logistic Regression"}</dd>
+            <dd>{modelNames[s.model_family]}</dd>
             <dt>Selected candidate</dt>
             <dd>{s.selected_candidate}</dd>
             <dt>Validation average precision</dt>

@@ -12,6 +12,19 @@ from typing import Literal
 
 from .data import CUTOFFS, FEATURES, LABEL_HORIZON_DAYS, Snapshot, canonical_hash
 
+MODEL_PATTERN = r"^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
+CURRENT_PROTOCOL = "temporal-v3-histogram-selection"
+MODEL_PREFIXES = {
+    "temporal-v2-validation-selection": {
+        "logistic_regression": "synthetic-logreg",
+        "lightgbm": "synthetic-lightgbm",
+    },
+    CURRENT_PROTOCOL: {
+        "logistic_regression": "synthetic-logreg",
+        "hist_gradient_boosting": "synthetic-hgb",
+    },
+}
+
 Partition = Literal["train", "validation", "test"]
 PARTITIONS: dict[Partition, tuple[date, ...]] = {
     "train": CUTOFFS[:2],
@@ -237,12 +250,17 @@ def _model_selection(manifest: dict) -> tuple[dict, dict]:
         raise ValueError("Published evaluation does not match the model identity")
     if config["protocol"] == "temporal-v1":
         selection, metrics, prefix = {}, test["logistic_regression"], "synthetic-logreg"
-    elif config["protocol"] == "temporal-v2-validation-selection":
+    elif config["protocol"] in MODEL_PREFIXES:
         selection = manifest["selection"]
         metrics = test["selected_model"]
-        prefix = {"logistic_regression": "synthetic-logreg", "lightgbm": "synthetic-lightgbm"}[
-            config["selected_model_family"]
-        ]
+        if (
+            config["protocol"] == CURRENT_PROTOCOL
+            and not {"evaluation_sha256", "publication_sha256", "cutoff_counts"} <= identity.keys()
+        ):
+            raise ValueError("Missing publication evidence for histogram selection")
+        prefix = MODEL_PREFIXES[config["protocol"]].get(config["selected_model_family"])
+        if prefix is None:
+            raise ValueError("Unsupported model family for evaluation protocol")
         if any(
             selection[key] != config[key]
             for key in ("selected_candidate", "selected_model_family", "selected_parameters")

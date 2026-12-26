@@ -9,6 +9,12 @@ export type SystemData = components["schemas"]["SystemStatus"];
 export type DataQualitySummary = components["schemas"]["DataQualitySummary"];
 export type LocalInsight = components["schemas"]["LocalInsight"];
 
+export const modelNames: Record<components["schemas"]["ModelStatus"]["model_family"], string> = {
+  logistic_regression: "Logistic Regression",
+  hist_gradient_boosting: "Histogram Gradient Boosting",
+  lightgbm: "LightGBM",
+};
+
 export class ReviewConflict extends Error {}
 
 export async function readData<T>(path: string, signal?: AbortSignal): Promise<T> {

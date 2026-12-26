@@ -3,6 +3,12 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 26, ROP-030 review candidate: [paired ML and dependency checks](evidence/ROP-030_2026-12-26.md)
+and [local AI boundary review](evidence/ROP-030_AGENT_SECURITY_2026-12-26.md).
+The new lock omits LightGBM. Older PRs still contain it. Require explicit owner acceptance of
+ranking changes, independent review, a fresh install and actual-target CI before adoption.
+No branch protection, authentication, release or model promotion is implied.
+
 December 26: [Security, admission and 22-PR ancestry check](evidence/ROP-029_2026-12-26.md).
 The API and cloud lock checks are separate from the full training dependency gate. A local
 capacity limit does not authenticate requests. No release boxes change on this evidence.

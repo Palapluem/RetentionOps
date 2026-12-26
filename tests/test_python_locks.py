@@ -18,7 +18,10 @@ def test_isolated_api_pins_include_bootstrap_and_match_training_lock():
     default = inventory.pins(ROOT / "requirements.lock")
     api = inventory.pins(ROOT / "requirements-api.lock")
     assert {"fastapi", "pydantic", "uvicorn", "pip", "setuptools"} <= api.keys()
-    training = {"lightgbm", "scikit-learn", "joblib", "numpy", "scipy", "polars"}
+    training = {"threadpoolctl", "scikit-learn", "joblib", "numpy", "scipy", "polars"}
+    assert "lightgbm" not in default and "lightgbm" not in inventory.pins(
+        ROOT / "requirements-cloud.lock"
+    )
     assert training <= default.keys()
     assert not api.keys() & (training | {"pytest", "httpx2", "pip-audit"})
     assert api == {name: default[name] for name in api}
