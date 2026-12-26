@@ -130,6 +130,21 @@ The script creates temporary synthetic event files, not serving databases or mod
 An exception stops the experiment. A failed comparison returns `false` and must not be
 rerun selectively. See [the results and limitations](evidence/ROP-032_2026-12-26.md).
 
+## Activity stress test (no publication)
+
+```bash
+python -m pytest -W error -q tests/test_activity_stress.py tests/test_activity_study.py tests/test_ensemble_study.py
+python -m scripts.stress_activity
+python -m scripts.stress_activity --full --details
+```
+
+Smoke uses seed 98 and 150 customers, with no decision. The full report covers the 40
+fresh populations in [#59](https://github.com/Palapluem/RetentionOps/issues/59). Omit
+`--details` to exclude per-seed summaries and score digests. Compare complete reports on
+the same platform with `cmp`. Do not count replays as new trials. A failed comparison
+returns `meets_review_gate: false`; an invalid experiment raises an error. The script
+never calls the publisher. [Results and separate v3 restore check](evidence/ROP-033_2026-12-26.md).
+
 ## Source attempt and retry drill
 
 Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.

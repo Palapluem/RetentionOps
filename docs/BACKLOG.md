@@ -32,6 +32,7 @@ evidence, branch and PR before implementation.
 - [Evaluate histogram boosting and review local AI boundaries](https://github.com/Palapluem/RetentionOps/issues/52) — ROP-030; [paired results](evidence/ROP-030_2026-12-26.md) and [AI findings](evidence/ROP-030_AGENT_SECURITY_2026-12-26.md). Owner decision pending.
 - [Compare soft voting on new cohorts](https://github.com/Palapluem/RetentionOps/issues/54) — ROP-031; [124 matched trials](evidence/ROP-031_2026-12-26.md). Keep the ensemble out of serving and the historical LightGBM package out of the candidate stack.
 - [Compare activity windows](https://github.com/Palapluem/RetentionOps/issues/57) — ROP-032; [120 paired synthetic event trials](evidence/ROP-032_2026-12-26.md). LR90 met the criteria for a separate integration review. No trainer or serving change.
+- [Stress-test LR90 before integration](https://github.com/Palapluem/RetentionOps/issues/59) — ROP-033; [paired missing-activity scenarios](evidence/ROP-033_2026-12-26.md). Abrupt disengagement failed both comparisons. Keep LR90 offline and investigate an independent signal of telemetry completeness.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

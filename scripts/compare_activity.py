@@ -5,6 +5,7 @@ import hashlib
 import json
 import tempfile
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from statistics import fmean
@@ -31,8 +32,23 @@ CHALLENGER = "lr90"
 POLICIES = (*REFERENCES, CHALLENGER, "vote30", "vote90")
 
 
-def activity_share(history: list[Event], cutoff: date) -> float:
-    """One validated customer history; the exposure starts no earlier than the plan."""
+ACTIVITY_FEATURE = "active_day_share_90d_v1"
+
+
+@dataclass(frozen=True)
+class ActivityWindow:
+    active_days: int
+    exposed_days: int
+    last_available: date
+    revised_inputs: int
+
+    @property
+    def share(self) -> float:
+        return self.active_days / self.exposed_days
+
+
+def activity_window(history: list[Event], cutoff: date) -> ActivityWindow:
+    """One validated customer history. Track even corrections that remove a date."""
     known = visible_versions(history, cutoff)
     plans = [
         e for e in known if e.kind == "subscription" and e.expiry_date == cutoff and not e.deleted
@@ -40,21 +56,38 @@ def activity_share(history: list[Event], cutoff: date) -> float:
     if len(plans) != 1:
         raise ValueError("Expected one known subscription at the eligible cutoff")
     start = max(plans[0].started_at, cutoff - timedelta(days=90))
-    days = {
-        e.occurred_at
-        for e in known
-        if e.kind == "activity" and not e.deleted and start <= e.occurred_at < cutoff
+    relevant_ids = {
+        e.event_id
+        for e in history
+        if e.kind == "activity" and e.available_at <= cutoff and start <= e.occurred_at < cutoff
     }
-    return len(days) / (cutoff - start).days
+    inputs = [e for e in known if e.event_id in relevant_ids]
+    days = {e.occurred_at for e in inputs if not e.deleted and start <= e.occurred_at < cutoff}
+    inputs.append(plans[0])
+    return ActivityWindow(
+        active_days=len(days),
+        exposed_days=(cutoff - start).days,
+        last_available=max(e.available_at for e in inputs),
+        revised_inputs=sum(e.revision > 1 for e in inputs),
+    )
+
+
+def activity_share(history: list[Event], cutoff: date) -> float:
+    return activity_window(history, cutoff).share
+
+
+def window_design(
+    rows: list[Snapshot], histories: dict[str, list[Event]]
+) -> tuple[np.ndarray, list[ActivityWindow]]:
+    # Do not mutate the serving feature or put a fractional value in its count field.
+    windows = [activity_window(histories[row.customer_id], row.as_of_date) for row in rows]
+    x, _ = matrix(rows)
+    x[:, FEATURES.index("active_days_30d")] = [w.share for w in windows]
+    return x, windows
 
 
 def window_matrix(rows: list[Snapshot], histories: dict[str, list[Event]]) -> np.ndarray:
-    # Do not mutate the serving feature or put a fractional value in its count field.
-    x, _ = matrix(rows)
-    x[:, FEATURES.index("active_days_30d")] = [
-        activity_share(histories[row.customer_id], row.as_of_date) for row in rows
-    ]
-    return x
+    return window_design(rows, histories)[0]
 
 
 def measure(labels: np.ndarray, scores: dict[str, np.ndarray]) -> dict:
@@ -163,11 +196,13 @@ def comparison(rows: list[dict], ref: str, *, primary: bool) -> dict:
     }
 
 
-def summarize(rows: list[dict], seeds: range, *, primary: bool) -> dict:
+def summarize(
+    rows: list[dict], seeds: range, *, primary: bool, arms: tuple[str, ...] = POLICIES
+) -> dict:
     if len(seeds) < 2 or [r["seed"] for r in rows] != list(seeds):
         raise ValueError("Missing, duplicated or reordered study seeds")
     policies = {}
-    for name in POLICIES:
+    for name in arms:
         values = [r["results"][name] for r in rows]
         policies[name] = {
             "ap": fmean(v["ap"] for v in values),
