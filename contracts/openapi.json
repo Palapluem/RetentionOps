@@ -1360,7 +1360,8 @@
                   "runtime_busy",
                   "rate_limited",
                   "invalid_response",
-                  "unsafe_runtime_url"
+                  "unsafe_runtime_url",
+                  "local_only_unverified"
                 ]
               },
               {

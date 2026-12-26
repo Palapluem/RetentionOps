@@ -251,6 +251,16 @@ test("local AI being unavailable leaves the System dashboard usable", async ({ p
   await expect(page.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
 });
 
+test("unverified Ollama local-only mode provides safe recovery guidance", async ({ page }) => {
+  await page.route("**/api/retention/insights", (route) =>
+    route.fulfill({ json: { status: "unavailable", reason: "local_only_unverified" } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Generate insight" }).click();
+  await expect(page.getByRole("status")).toContainText("OLLAMA_NO_CLOUD=1");
+  await expect(page.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+});
+
 test("the loopback dashboard can request an insight through the API proxy", async ({ page }) => {
   await page.goto("/");
   const result = page.waitForResponse(

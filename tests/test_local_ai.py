@@ -42,8 +42,8 @@ AGGREGATE_FACT_FIELDS = {
 }
 
 
-def _stub_ollama_transport(monkeypatch, response_bytes):
-    captured = {}
+def _stub_ollama_transport(monkeypatch, response_bytes, status=b'{"cloud":{"disabled":true}}'):
+    captured = {"calls": []}
 
     class Response:
         def __enter__(self):
@@ -53,12 +53,19 @@ def _stub_ollama_transport(monkeypatch, response_bytes):
             return None
 
         def read(self, size):
+            if captured["url"].endswith("/api/status"):
+                assert size == 4097
+                return status
             captured["read_limit"] = size
             return response_bytes
 
     class Opener:
         def open(self, request, timeout):
             captured["url"] = request.full_url
+            captured["calls"].append((request.get_method(), request.full_url))
+            if request.full_url.endswith("/api/status"):
+                assert request.data is None and timeout == 2
+                return Response()
             captured["timeout"] = timeout
             captured["body"] = json.loads(request.data)
             return Response()
@@ -151,7 +158,9 @@ def test_serialized_local_request_contains_only_aggregate_facts(publication, mon
             "next_step": "review_cohort_denominators",
         }
     )
-    raw_response = json.dumps({"message": {"content": content}}).encode()
+    raw_response = json.dumps(
+        {"done": True, "message": {"role": "assistant", "content": content}}
+    ).encode()
     captured = _stub_ollama_transport(monkeypatch, raw_response)
     selected = local_ai._request_model(
         base_url="http://127.0.0.1:11434",
@@ -162,7 +171,12 @@ def test_serialized_local_request_contains_only_aggregate_facts(publication, mon
     )
 
     sent = json.loads(captured["body"]["messages"][1]["content"])
-    assert captured["url"] == "http://127.0.0.1:11434/api/chat"
+    assert captured["calls"] == [
+        ("GET", "http://127.0.0.1:11434/api/status"),
+        ("POST", "http://127.0.0.1:11434/api/chat"),
+    ]
+    assert captured["body"]["model"] == "qwen3:4b-instruct:local"
+    assert "tools" not in captured["body"]
     assert captured["timeout"] == 45
     assert captured["read_limit"] == 16_385
     assert captured["body"]["stream"] is False
@@ -352,19 +366,141 @@ def test_discard_insight_if_publication_changes_during_inference(publication, mo
 def test_insight_requires_one_or_two_distinct_observations(publication, monkeypatch, ids):
     root, _ = publication
     content = json.dumps({"observation_ids": ids, "next_step": "review_cohort_denominators"})
-    _stub_ollama_transport(monkeypatch, json.dumps({"message": {"content": content}}).encode())
+    _stub_ollama_transport(
+        monkeypatch,
+        json.dumps({"done": True, "message": {"role": "assistant", "content": content}}).encode(),
+    )
     result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
     assert result["reason"] == "invalid_response"
     assert result["observations"] == []
 
 
-def test_loopback_model_cannot_redirect_the_request(publication, monkeypatch):
+@pytest.mark.parametrize(
+    "status",
+    [
+        b'{"cloud":{"disabled":false}}',
+        b'{"cloud":{"disabled":1}}',
+        b'{"cloud":{"disabled":"true"}}',
+        b'{"cloud":{"disabled":false,"disabled":true}}',
+        b"{}",
+        b"null",
+        b"malformed",
+        b" " * 4096 + b'{"cloud":{"disabled":true}}',
+    ],
+)
+def test_no_prompt_without_positive_local_only_status(publication, monkeypatch, status):
+    root, _ = publication
+    captured = _stub_ollama_transport(monkeypatch, b"{}", status)
+    client = TestClient(create_app(root))
+    result = client.post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert captured["calls"] == [("GET", "http://127.0.0.1:11434/api/status")]
+    assert result["reason"] == "local_only_unverified"
+    assert client.get("/ready").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "defect", ["envelope", "selection", "remote", "tool", "partial", "role", "error"]
+)
+def test_ambiguous_or_nonlocal_model_reply_is_discarded(publication, monkeypatch, defect):
+    root, _ = publication
+    selection = (
+        '{"observation_ids":["test_cohort_mature"],"next_step":"review_cohort_denominators"}'
+    )
+    if defect == "selection":
+        selection = r'{"next\u005fstep":"other",' + selection[1:]
+    message = {"role": "assistant", "content": selection}
+    reply = {"done": True, "message": message}
+    if defect == "remote":
+        reply["remote_host"] = "redacted"
+    if defect == "tool":
+        message["tool_calls"] = [{}]
+    if defect == "partial":
+        reply["done"] = False
+    if defect == "role":
+        message["role"] = "user"
+    if defect == "error":
+        reply["error"] = "redacted"
+    raw = json.dumps(reply)
+    if defect == "envelope":
+        raw = '{"message":{},' + raw[1:]
+    _stub_ollama_transport(monkeypatch, raw.encode())
+    result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["reason"] == "invalid_response"
+    assert result["observations"] == []
+
+
+@pytest.mark.parametrize(
+    "name", ["demo:cloud", "demo:v1-cloud", "demo:cloud:local", "demo:local:local"]
+)
+def test_unsafe_model_source_fails_before_transport(publication, monkeypatch, name):
+    root, _ = publication
+    monkeypatch.setenv("RETENTIONOPS_OLLAMA_MODEL", name)
+    captured = _stub_ollama_transport(monkeypatch, b"{}")
+    result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["reason"] == "unsafe_runtime_url"
+    assert captured["calls"] == []
+
+
+def test_daemon_status_is_not_cached_between_generations(publication, monkeypatch):
+    root, _ = publication
+    client = TestClient(create_app(root))
+    monkeypatch.setenv("RETENTIONOPS_OLLAMA_MODEL", "example:v1:local")
+    selection = {
+        "observation_ids": ["test_cohort_mature"],
+        "next_step": "review_cohort_denominators",
+    }
+    reply = {"done": True, "message": {"role": "assistant", "content": json.dumps(selection)}}
+    first = _stub_ollama_transport(monkeypatch, json.dumps(reply).encode())
+    assert client.post("/api/v1/insights", headers=INSIGHT_HEADERS).json()["status"] == "ready"
+    assert first["body"]["model"] == "example:v1:local"
+    monkeypatch.setattr(local_ai, "_LAST_INFERENCE_AT", 0.0)
+    changed = _stub_ollama_transport(monkeypatch, b"{}", b'{"cloud":{"disabled":false}}')
+    result = client.post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["reason"] == "local_only_unverified"
+    assert changed["calls"] == [("GET", "http://127.0.0.1:11434/api/status")]
+
+
+def test_status_not_supported_is_not_a_missing_model(publication, monkeypatch):
+    root, _ = publication
+
+    def missing(handler, request):
+        assert request.get_method() == "GET"
+        raise HTTPError(request.full_url, 404, "missing", {}, None)
+
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", missing)
+    result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
+    assert result["reason"] == "local_only_unverified"
+
+
+def test_insight_outcome_log_excludes_prompt_and_raw_response(publication, monkeypatch, caplog):
+    root, _ = publication
+    _stub_ollama_transport(monkeypatch, b"not-public-model-output")
+    with caplog.at_level("INFO", logger="retentionops.api"):
+        client = TestClient(create_app(root))
+        client.post("/api/v1/insights", headers=INSIGHT_HEADERS, json={"prompt": "private"})
+        client.post("/api/v1/insights")
+        client.post("/api/v1/insights", headers=INSIGHT_HEADERS)
+    assert [r.getMessage() for r in caplog.records if r.name == "retentionops.api"] == [
+        "Local insight outcome=invalid_response",
+        "Local insight outcome=http_403",
+        "Local insight outcome=rate_limited",
+    ]
+
+
+@pytest.mark.parametrize("stage", ["status", "chat"])
+def test_loopback_model_cannot_redirect_the_request(publication, monkeypatch, stage):
     root, _ = publication
     calls = []
 
     def redirect(handler, request):
         calls.append(request.full_url)
         headers = Message()
+        if stage == "chat" and request.full_url.endswith("/api/status"):
+            response = urllib.response.addinfourl(
+                io.BytesIO(b'{"cloud":{"disabled":true}}'), headers, request.full_url, 200
+            )
+            response.msg = "OK"
+            return response
         headers["Location"] = "http://127.0.0.1:11434/other"
         response = urllib.response.addinfourl(io.BytesIO(), headers, request.full_url, 302)
         response.msg = "Found"
@@ -372,7 +508,10 @@ def test_loopback_model_cannot_redirect_the_request(publication, monkeypatch):
 
     monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", redirect)
     result = TestClient(create_app(root)).post("/api/v1/insights", headers=INSIGHT_HEADERS).json()
-    assert calls == ["http://127.0.0.1:11434/api/chat"]
+    expected = ["http://127.0.0.1:11434/api/status"]
+    if stage == "chat":
+        expected.append("http://127.0.0.1:11434/api/chat")
+    assert calls == expected
     assert result["reason"] == "runtime_unavailable"
 
 

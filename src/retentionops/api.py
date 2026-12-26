@@ -225,10 +225,22 @@ def create_app(root: Path | None = None) -> FastAPI:
         },
     )
     def local_insight(request: Request):
-        # Check explicitly so missing or ambiguous actions remain 403, not 422.
-        if request.headers.getlist(INSIGHT_HEADER) != ["generate"]:
-            raise HTTPException(403, "Local insight must be requested through the same-origin UI")
-        return generate_insight(system_status)
+        outcome = "failed"
+        try:
+            # Check explicitly so missing or ambiguous actions remain 403, not 422.
+            if request.headers.getlist(INSIGHT_HEADER) != ["generate"]:
+                raise HTTPException(
+                    403, "Local insight must be requested through the same-origin UI"
+                )
+            result = generate_insight(system_status)
+            outcome = result.reason or result.status
+            return result
+        except HTTPException as exc:
+            outcome = f"http_{exc.status_code}"
+            raise
+        finally:
+            # Bounded outcomes only; no prompt, payload, identifiers or provider text.
+            logging.getLogger(__name__).info("Local insight outcome=%s", outcome)
 
     @application.get(
         "/api/v1/customers/{customer_id}",
