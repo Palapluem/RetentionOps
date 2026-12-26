@@ -1183,6 +1183,40 @@
         ],
         "title": "ErrorDetail"
       },
+      "ExposurePoint": {
+        "properties": {
+          "top_pct": {
+            "type": "integer",
+            "title": "Top Pct"
+          },
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed"
+          },
+          "monthly_fees": {
+            "type": "number",
+            "title": "Monthly Fees"
+          },
+          "risk_weighted_fees": {
+            "type": "number",
+            "title": "Risk Weighted Fees"
+          },
+          "expected_churners": {
+            "type": "number",
+            "title": "Expected Churners"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "top_pct",
+          "reviewed",
+          "monthly_fees",
+          "risk_weighted_fees",
+          "expected_churners"
+        ],
+        "title": "ExposurePoint"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1788,6 +1822,13 @@
             "type": "integer",
             "title": "Test Churned"
           },
+          "fee_exposure": {
+            "items": {
+              "$ref": "#/components/schemas/ExposurePoint"
+            },
+            "type": "array",
+            "title": "Fee Exposure"
+          },
           "limitations": {
             "items": {
               "type": "string"
@@ -1816,6 +1857,7 @@
           "high_risk_customers",
           "review_capacity",
           "test_churned",
+          "fee_exposure",
           "limitations"
         ],
         "title": "Overview"

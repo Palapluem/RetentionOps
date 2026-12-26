@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .integrity import ReleaseFacts, ReviewPoint, verify_release
+from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -36,6 +36,7 @@ class Overview(Contract):
     high_risk_customers: int
     review_capacity: int
     test_churned: int
+    fee_exposure: list[ExposurePoint]
     limitations: list[str]
 
 
@@ -194,6 +195,7 @@ def _overview(manifest, facts: ReleaseFacts):
         test_churned=values["positives"],
         review_capacity=values["selected_k"],
         captured_churners=next(p.captured for p in facts.review_curve if p.top_pct == 10),
+        fee_exposure=facts.fee_exposure,
         precision_at_10pct=values["precision_at_10pct"],
         limitations=manifest["limitations"],
         **{

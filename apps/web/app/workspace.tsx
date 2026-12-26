@@ -29,6 +29,9 @@ import {
   timestamp,
   type WorkspaceData,
 } from "../lib/data";
+import { Campaign } from "./campaign";
+import { featureNames, ModelEvidence, matchesExplanation, ScoreEvidence } from "./model-evidence";
+import { ScrollArea } from "./scroll-area";
 
 export type View = "system" | "overview" | "risk" | "cohorts" | "status";
 const views = [
@@ -46,13 +49,6 @@ const runNames: Record<string, string> = {
   "source-generation": "Source generation",
   "source-intake": "Source intake",
   "restore-release": "Release restore",
-};
-const featureNames: Record<string, string> = {
-  active_days_30d: "Active days in 30 days",
-  payment_failures_90d: "Failed payments in 90 days",
-  tenure_months: "Tenure in 30-day months",
-  monthly_fee: "Monthly fee (simulated units)",
-  auto_renew: "Auto-renew enabled",
 };
 type Filters = { search: string; band: string; auto: string; top?: string; version?: string };
 const emptyFilters: Filters = { search: "", band: "all", auto: "all" };
@@ -379,15 +375,6 @@ function CohortHistory({ data }: { data: WorkspaceData }) {
   );
 }
 
-function ScrollArea({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflowing tables require a keyboard focus target, verified by browser tests.
-    <section className="table-scroll" tabIndex={0} aria-label={label}>
-      {children}
-    </section>
-  );
-}
-
 function RiskTable({ items, open }: { items: Risk[]; open: (row: Risk) => void }) {
   return (
     <ScrollArea label="Ranked subscriber table">
@@ -632,6 +619,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
           </details>
         </section>
       </div>
+      <ModelEvidence status={s} />
       <section className="panel">
         <div className="section-heading">
           <h2>Recent pipeline runs</h2>
@@ -791,6 +779,8 @@ export default function Workspace({ view }: { view: View }) {
         if (controller.signal.aborted) return;
         if (
           data.risk.model_version !== data.overview.model_version ||
+          data.status.model_version !== data.overview.model_version ||
+          data.cohorts.model_version !== data.overview.model_version ||
           (queryVersion && data.risk.model_version !== queryVersion)
         ) {
           throw new ReviewConflict("The returned ranking does not match the selected release.");
@@ -922,7 +912,9 @@ export default function Workspace({ view }: { view: View }) {
         customer.model_version !== displayedVersion ||
         customer.source_release_id !== data?.status.source_release_id ||
         customer.as_of_date !== row.as_of_date ||
-        customer.churn_probability !== row.churn_probability
+        customer.churn_probability !== row.churn_probability ||
+        !data ||
+        !matchesExplanation(customer, data.status, row)
       ) {
         throw new Error(
           "These details do not match the selected score. Close the review and refresh.",
@@ -951,6 +943,7 @@ export default function Workspace({ view }: { view: View }) {
       {view === "overview" && (
         <>
           <Metrics data={data} />
+          <Campaign key={displayedVersion} overview={data.overview} />
           <div className="overview-grid">
             <CohortHistory data={data} />
             <section className="review-note">
@@ -1156,6 +1149,7 @@ export default function Workspace({ view }: { view: View }) {
               <p className="caption">
                 Historical churn probability at {shortDate(detail.data.as_of_date)}
               </p>
+              <ScoreEvidence customer={detail.data} />
               <h3>Observed inputs</h3>
               <dl className="feature-list">
                 {Object.entries(detail.data.features).map(([name, value]) => (

@@ -158,10 +158,22 @@ class ReviewPoint:
     captured: int
 
 
-def review_curve(conn, manifest, metrics, churned: int) -> list[ReviewPoint]:
-    """Read the verified test cohort once. Only cumulative counts leave this function."""
+@dataclass(frozen=True)
+class ExposurePoint:
+    top_pct: int
+    reviewed: int
+    monthly_fees: float
+    risk_weighted_fees: float
+    expected_churners: float
+
+
+def review_curve(
+    conn, manifest, metrics, churned: int, *, exposure: list[ExposurePoint] | None = None
+) -> list[ReviewPoint]:
+    """Counts and economics share the same ranking; scenarios never consume labels."""
     rows = conn.execute(
-        "SELECT json_extract(f.snapshot,'$.churn_30d'), p.churn_probability FROM predictions p "
+        "SELECT json_extract(f.snapshot,'$.churn_30d'), p.churn_probability, "
+        "json_extract(f.snapshot,'$.monthly_fee') FROM predictions p "
         "JOIN feature_snapshots f USING(model_version, customer_id, as_of_date) "
         f"WHERE p.model_version=? AND p.as_of_date=? ORDER BY {SCORE_ORDER}",
         (manifest["model_version"], manifest["score_cutoff"]),
@@ -169,13 +181,20 @@ def review_curve(conn, manifest, metrics, churned: int) -> list[ReviewPoint]:
     points = []
     reviewed = captured = 0
     squared_error = 0.0
+    fees = weighted = expected = 0.0
     for pct in range(5, 101, 5):
         target = (metrics["rows"] * pct + 99) // 100
-        for label, probability in islice(rows, target - reviewed):
+        for label, probability, fee in islice(rows, target - reviewed):
+            if exposure is not None:
+                fees += fee
+                weighted += fee * probability
+                expected += probability
             captured += label
             squared_error += (probability - label) ** 2
         reviewed = target
         points.append(ReviewPoint(pct, reviewed, captured))
+        if exposure is not None:
+            exposure.append(ExposurePoint(pct, reviewed, fees, weighted, expected))
 
     # Also catch order-preserving score drift on legacy releases without a row digest.
     if not reviewed or not math.isclose(
@@ -282,6 +301,7 @@ class ReleaseFacts:
     mean_predicted_risk: float
     high_risk_customers: int
     review_curve: list[ReviewPoint]
+    fee_exposure: list[ExposurePoint]
     mean_abs_shap: dict[str, float] | None
 
 
@@ -303,12 +323,15 @@ def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
         or not earliest == latest == manifest["score_cutoff"]
     ):
         raise ValueError("Score keys or cutoff do not reconcile with the test cohort")
+    exposure = []
+    curve = review_curve(conn, manifest, metrics, test.churned, exposure=exposure)
     return ReleaseFacts(
         cohorts=cohorts,
         selection=selection,
         metrics=metrics,
         mean_predicted_risk=mean_risk,
         high_risk_customers=high_risk,
-        review_curve=review_curve(conn, manifest, metrics, test.churned),
+        review_curve=curve,
+        fee_exposure=exposure,
         mean_abs_shap=verify_attributions(conn, manifest, total),
     )
