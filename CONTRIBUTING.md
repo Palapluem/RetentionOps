@@ -25,12 +25,20 @@ using the [serving setup](README.md#serve-an-existing-synthetic-publication-with
 From the development environment audit both the files (README) and the installed environment:
 
 ```bash
+.venv-api/bin/python -I scripts/check_python_inventory.py requirements-api.lock
 packages=$(.venv-api/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 python -m pip_audit --path "$packages" --strict
 python -m pytest -q tests/test_python_locks.py
 ```
 
-A clean serving audit does not clear the training or cloud audits. All remain mandatory.
+With the project installed in a clean 3.11 development environment, run
+`python -I scripts/check_python_inventory.py requirements.lock --project pyproject.toml`.
+If you also installed the optional SDKs, pass `requirements-cloud.lock` after `requirements.lock`.
+The check compares the complete set of installed distribution names and versions. It rejects
+unlisted packages, including unrelated development tools. Use separate environments rather
+than removing packages from a shared interpreter. It does not verify installed file contents.
+Keep all hash checks, `pip check` and strict vulnerability audits. Passing the serving checks
+does not clear the training or cloud audits.
 
 Review changed package versions/hashes and rerun checks in a fresh environment. The lock
 includes dev/build tools so both clean editable installs and container builds can avoid

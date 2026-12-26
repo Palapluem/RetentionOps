@@ -1,11 +1,17 @@
+x-local-runtime: &local-runtime
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   pipeline:
+    <<: *local-runtime
     build:
       context: .
       target: pipeline
     volumes:
       - demo:/workspace
   api:
+    <<: *local-runtime
     build:
       context: .
       target: api
@@ -19,6 +25,7 @@ services:
       timeout: 5s
       retries: 3
   web:
+    <<: *local-runtime
     build: ./apps/web
     ports:
       - "127.0.0.1:3000:3000"

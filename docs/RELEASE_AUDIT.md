@@ -3,7 +3,11 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
-December 26: [ML/data checks and the 17-PR integration inventory](evidence/ROP-024_2026-12-26.md).
+December 26: [Security, admission and 22-PR ancestry check](evidence/ROP-029_2026-12-26.md).
+The API and cloud lock checks are separate from the full training dependency gate. A local
+capacity limit does not authenticate requests. No release boxes change on this evidence.
+
+Earlier: [ML/data checks and the 17-PR integration inventory](evidence/ROP-024_2026-12-26.md).
 Hold for the default-lock advisory, review of both integration merges and fresh CI against
 main. A clean merge simulation is not a release decision.
 

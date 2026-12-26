@@ -70,7 +70,7 @@ Run one probe at a time. To compare revisions, invoke this same script with each
 own editable-install interpreter. Keep inputs and runtime versions fixed.
 
 ```bash
-python -m pytest -q tests/test_concurrency.py tests/test_activation.py
+python -m pytest -q tests/test_admission.py tests/test_concurrency.py tests/test_activation.py
 for r in 1 4 8; do
   python scripts/measure_concurrency.py --customers 5000 --readers "$r" --rounds "$((104 / r))"
 done
@@ -87,7 +87,12 @@ and score against SQLite. A mismatched page, HTTP error or timeout fails the run
 latencies include HTTP and JSON decoding. Throughput includes client-side checks. CPU includes
 warm-ups; peak RSS covers the server process, not the CLI or client. These are closed-loop
 measurements, not a fixed arrival rate or a guarantee about the web proxy. Limits: 50–10,000
-customers, 1–16 readers, 1–500 rounds. [Results and limitations](evidence/ROP-028_2026-12-26.md).
+customers, 1–16 readers, 1–500 rounds. [First measurements](evidence/ROP-028_2026-12-26.md).
+
+The probe fails on any HTTP error. Use `tests/test_admission.py` instead to exercise capacity
+rejection and wait expiry deterministically. A held scan cannot block liveness or job history.
+Expired and rejected requests must not run later. Only capacity errors carry `Retry-After`.
+[Audit and live proxy checks](evidence/ROP-029_2026-12-26.md).
 
 ## Source attempt and retry drill
 
