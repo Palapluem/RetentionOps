@@ -9,16 +9,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from http.client import HTTPException
-from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field
 
 from .serving import Contract, DataQualitySummary
-from .system_status import inspect_system
+from .system_status import SystemStatus
 
 ObservationId = Literal[
     "event_coverage_verified",
@@ -310,10 +310,10 @@ def _unavailable(reason: UnavailableReason) -> LocalInsight:
     )
 
 
-def generate_insight(root: Path) -> LocalInsight:
-    """Never hold a SQLite read transaction open while the local model runs."""
+def generate_insight(read_status: Callable[[], SystemStatus]) -> LocalInsight:
+    """Release both the verification slot and the SQLite snapshot during inference."""
     global _LAST_INFERENCE_AT
-    system = inspect_system(root)
+    system = read_status()
     summary = system.quality_summary
     if summary is None:
         return _unavailable(
@@ -366,7 +366,7 @@ def generate_insight(root: Path) -> LocalInsight:
     ):
         return _unavailable("invalid_response")
     # A writer may have switched or damaged the publication during inference.
-    if inspect_system(root).quality_summary != summary:
+    if read_status().quality_summary != summary:
         return _unavailable("publication_changed")
     return LocalInsight(
         status="ready",

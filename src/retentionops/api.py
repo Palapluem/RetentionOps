@@ -6,6 +6,7 @@ import logging
 import os
 import sqlite3
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -96,7 +97,11 @@ def create_app(root: Path | None = None) -> FastAPI:
     data_root = (root or Path(os.getenv("RETENTIONOPS_ROOT", "."))).resolve()
     application = FastAPI(title="RetentionOps Synthetic Analytics API", version=__version__)
 
-    def read(function, *args, **kwargs):
+    # Concurrent full scans contend in a single Python worker. Wait before opening
+    # SQLite, never share a connection or reuse a previous verification result.
+    verification = Lock()
+
+    def query(function, *args, **kwargs):
         try:
             with read_connection(data_root) as conn:
                 return function(conn, *args, **kwargs)
@@ -106,8 +111,12 @@ def create_app(root: Path | None = None) -> FastAPI:
                 503, "No valid publication. Inspect pipeline status and retry."
             ) from exc
 
+    def read(function, *args, **kwargs):
+        with verification:
+            return query(function, *args, **kwargs)
+
     @application.get("/health", response_model=Health)
-    def health():
+    async def health():
         return Health()
 
     @application.get("/ready", response_model=Ready, responses=READ_ERRORS)
@@ -139,11 +148,12 @@ def create_app(root: Path | None = None) -> FastAPI:
     def jobs():
         if not (data_root / "artifacts/serving.sqlite").exists():
             return serving.JobPage(publication_present=False, items=[], unfinished=None)
-        return read(serving.jobs)
+        return query(serving.jobs)  # Operational history does not scan the publication.
 
     @application.get("/api/v1/system-status", response_model=SystemStatus)
     def system_status():
-        return inspect_system(data_root)
+        with verification:
+            return inspect_system(data_root)
 
     @application.post(
         "/api/v1/insights",
@@ -164,7 +174,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         # Check explicitly so missing or ambiguous actions remain 403, not 422.
         if request.headers.getlist(INSIGHT_HEADER) != ["generate"]:
             raise HTTPException(403, "Local insight must be requested through the same-origin UI")
-        return generate_insight(data_root)
+        return generate_insight(system_status)
 
     @application.get(
         "/api/v1/customers/{customer_id}",

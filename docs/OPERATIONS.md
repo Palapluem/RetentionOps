@@ -227,6 +227,21 @@ are not a signature against a writer who can replace the entire local store.
    restore the event release as above. Refresh and verify 150 scores and a Release restore
    attempt. Stop both servers. The temporary root contains only generated demo data.
 
+## Concurrent workspace reads
+
+Use one API worker for the local demo. Each application instance admits one full release
+verification at a time, **before** opening a read-only SQLite transaction. Waiters do not
+hold a database snapshot. They still occupy worker threads. `/health` does not wait for a
+scan, and `/api/v1/jobs` reads history without scanning scores. `/ready`, System, customer
+detail and workspace reads still check the full requested release. Local AI takes two short
+turns, one before inference and another after a valid response.
+
+If the web proxy reaches its five-second timeout, check `/health`, then `/api/v1/jobs` and
+`/ready` directly. Reduce concurrent refreshes and run the [loopback probe](TESTING.md#concurrent-http-reads)
+against a disposable root. Do not skip verification or increase workers assuming the lock
+coordinates separate processes. There is no queue deadline, fairness guarantee or production
+capacity target. A 409 on a pinned queue requires a refreshed ranking, not a blind retry.
+
 ## Docker
 
 `docker compose up --build --wait api web` can start against an empty `demo` volume.
@@ -234,8 +249,10 @@ The API healthcheck uses `/health`, and the web healthcheck uses the same-origin
 `/api/retention/system-status`; both allow System to show empty/first-failed state.
 `/ready` separately requires a reconciled score publication. Run
 `docker compose run --rm --build pipeline` to populate the volume; the API serves it read-only.
-Both images use an unprivileged user. The API installs FastAPI, Pydantic, Uvicorn and their
-dependencies offline from the hash-checked wheel set; it does not install the training stack.
+Both images use an unprivileged user. The API installs only binary wheels from its own
+hash lock, including pinned `pip` and `setuptools`. Building the API target with BuildKit
+does not require the pipeline wheelhouse. For a local API-only install see the
+[serving instructions](../README.md#serve-an-existing-synthetic-publication-without-training-tools).
 The full training lock remains subject to [the unresolved audit](https://github.com/Palapluem/RetentionOps/issues/27). Stop with `docker compose down`;
 that retains the local demo volume. `docker compose down --volumes` deliberately removes
 that generated demo state, so use it only when the owner intends to discard it. No host

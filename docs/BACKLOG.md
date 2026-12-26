@@ -27,6 +27,7 @@ evidence, branch and PR before implementation.
 - [Align intake and HTTP contracts](https://github.com/Palapluem/RetentionOps/issues/41) — ROP-025; [contract and integrated HTTP checks](evidence/ROP-025_2026-12-26.md).
 - [Check activation postconditions and workspace isolation](https://github.com/Palapluem/RetentionOps/issues/43) — ROP-026; [rollback and overlap tests](evidence/ROP-026_2026-12-26.md).
 - [Measure synthetic scale and reduce peak memory](https://github.com/Palapluem/RetentionOps/issues/45) — ROP-027; [paired measurements and verified read checks](evidence/ROP-027_2026-12-26.md).
+- [Measure concurrent reads and isolate the Python API installation](https://github.com/Palapluem/RetentionOps/issues/47) — ROP-028; [latency and dependency audits](evidence/ROP-028_2026-12-26.md). Training still blocked by [#27](https://github.com/Palapluem/RetentionOps/issues/27).
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

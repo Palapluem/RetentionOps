@@ -63,6 +63,32 @@ IDs include implementation changes and need not match across revisions. Repeat r
 than treating a single timing or RSS value as a CI threshold.
 [Measurements, concurrency and limits](evidence/ROP-027_2026-12-26.md).
 
+## Concurrent HTTP reads
+
+Use the full Python 3.11 environment on macOS or Linux, not the serving-only environment.
+Run one probe at a time. To compare revisions, invoke this same script with each checkout's
+own editable-install interpreter. Keep inputs and runtime versions fixed.
+
+```bash
+python -m pytest -q tests/test_concurrency.py tests/test_activation.py
+for r in 1 4 8; do
+  python scripts/measure_concurrency.py --customers 5000 --readers "$r" --rounds "$((104 / r))"
+done
+python scripts/measure_concurrency.py --customers 5000 --readers 8 --rounds 250
+```
+
+Each invocation builds an isolated synthetic event publication, starts Uvicorn on an
+OS-assigned loopback port and runs clients in a separate process. Each client warms its
+connection once. After a shared start, each issues its next request when the previous one
+finishes. Clients rotate through the model-pinned top 20% in pages of 100, checking each ID
+and score against SQLite. A mismatched page, HTTP error or timeout fails the run.
+
+`--rounds` is per reader. Use at least 100 total timed reads for descriptive P99. Nearest-rank
+latencies include HTTP and JSON decoding. Throughput includes client-side checks. CPU includes
+warm-ups; peak RSS covers the server process, not the CLI or client. These are closed-loop
+measurements, not a fixed arrival rate or a guarantee about the web proxy. Limits: 50–10,000
+customers, 1–16 readers, 1–500 rounds. [Results and limitations](evidence/ROP-028_2026-12-26.md).
+
 ## Source attempt and retry drill
 
 Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.
