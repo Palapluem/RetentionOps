@@ -68,12 +68,15 @@ existing demo root (the parent of `artifacts/`). Without a publication `/ready` 
 python3.11 -m venv .venv-api
 .venv-api/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements-api.lock
 .venv-api/bin/python -m pip check
+.venv-api/bin/python -I scripts/check_python_inventory.py requirements-api.lock
 PYTHONPATH=src .venv-api/bin/python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000
 ```
 
 Do not install the full project or run the pipeline in `.venv-api`. Keep one local API worker
 and one pipeline writer per root. This environment can serve verified scores from either
-model family without deserializing a model.
+model family without deserializing a model. A 503 with `Retry-After: 1` means verification
+is busy. [Check service status](docs/OPERATIONS.md#concurrent-workspace-reads) before treating
+a 503 without that header as a capacity issue.
 
 ## Inspect or restore a local publication
 
@@ -243,6 +246,7 @@ constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest
 - [Cloud onboarding and concrete resource plan](docs/CLOUD_ONBOARDING_TH.md)
 - [Wayfinder map](https://github.com/Palapluem/RetentionOps/issues/5), [backlog](docs/BACKLOG.md)
 - [Day 1 evidence](docs/evidence/DAY1_2026-11-03.md), [event-run evidence](docs/evidence/events_run.json)
+- [Security audit, overload and integration checks](docs/evidence/ROP-029_2026-12-26.md)
 - [ML evaluation protocol](docs/ML_EVALUATION.md), [synthetic model card](docs/MODEL_CARD.md)
 - [LightGBM candidate evidence](docs/evidence/ML_LIGHTGBM_2026-11-04.md) and [training/publication seam evidence](docs/evidence/ML_TEST_SEAMS_2026-11-04.md)
 - [Source-intake evidence](docs/evidence/source_intake_2026-11-03.json), [Day 1–4 re-audit](docs/evidence/DAYS1_4_REAUDIT_2026-11-07.md)

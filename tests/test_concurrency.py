@@ -134,6 +134,43 @@ def test_paused_scan_does_not_block_health_history_or_an_independent_app(publica
         assert client.get("/ready").json()["model_version"] == previous
 
 
+def test_busy_post_inference_check_cannot_return_unverified_text(
+    publication, monkeypatch, fake_inference
+):
+    root, _ = publication
+    monkeypatch.setattr(api, "VERIFICATION_CAPACITY", 1)
+    in_model, in_scan, release = Event(), Event(), Event()
+    original = integrity.cohort_rows
+
+    def finish_during_scan(**kwargs):
+        in_model.set()
+        assert in_scan.wait(5)
+        return fake_inference(**kwargs)
+
+    def hold_scan(conn, manifest):
+        if in_model.is_set():
+            in_scan.set()
+            assert release.wait(10)
+        return original(conn, manifest)
+
+    monkeypatch.setattr(local_ai, "_request_model", finish_during_scan)
+    monkeypatch.setattr(integrity, "cohort_rows", hold_scan)
+    with TestClient(api.create_app(root)) as client, ThreadPoolExecutor(2) as pool:
+        insight = pool.submit(
+            client.post, "/api/v1/insights", headers={api.INSIGHT_HEADER: "generate"}
+        )
+        try:
+            assert in_model.wait(5)
+            ranking = pool.submit(client.get, "/api/v1/workspace")
+            response = insight.result(timeout=5)
+            assert response.status_code == 503 and response.headers["retry-after"] == "1"
+            assert set(response.json()) == {"detail"}
+        finally:
+            release.set()
+        assert ranking.result().status_code == 200
+        assert client.get("/ready").status_code == 200
+
+
 def test_slow_inference_does_not_reserve_a_verification_slot(
     publication, monkeypatch, fake_inference
 ):

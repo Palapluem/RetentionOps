@@ -229,18 +229,22 @@ are not a signature against a writer who can replace the entire local store.
 
 ## Concurrent workspace reads
 
-Use one API worker for the local demo. Each application instance admits one full release
-verification at a time, **before** opening a read-only SQLite transaction. Waiters do not
-hold a database snapshot. They still occupy worker threads. `/health` does not wait for a
-scan, and `/api/v1/jobs` reads history without scanning scores. `/ready`, System, customer
-detail and workspace reads still check the full requested release. Local AI takes two short
-turns, one before inference and another after a valid response.
+Use one local API worker. Each app admits one full verification plus up to 15 waiting
+requests. A waiter occupies a worker thread but does not open SQLite. The wait for the scan
+lock is limited to three seconds. This does not bound HTTP dispatch time or interrupt a scan
+already in progress. Local inference releases the slot and requests a new one to validate
+its result. No verification result is cached.
 
-If the web proxy reaches its five-second timeout, check `/health`, then `/api/v1/jobs` and
-`/ready` directly. Reduce concurrent refreshes and run the [loopback probe](TESTING.md#concurrent-http-reads)
-against a disposable root. Do not skip verification or increase workers assuming the lock
-coordinates separate processes. There is no queue deadline, fairness guarantee or production
-capacity target. A 409 on a pinned queue requires a refreshed ranking, not a blind retry.
+| Signal | What to do |
+|---|---|
+| 503 with `Retry-After: 1` | The queue is full or its wait expired. Reduce simultaneous refreshes, wait at least one second and retry a read manually. Do not automatically replay an insight POST: inference may already have run. |
+| 503 without `Retry-After` | Check `/health`, `/api/v1/jobs`, then `/ready` directly. Check System and the web proxy timeout. Do not assume overload, rewrite artifacts or retry a pipeline automatically. |
+| 409 on a pinned queue | Refresh the ranking before choosing the review size again. |
+
+`/health` and job history do not need the scan slot. The five-second web GET timeout is
+separate from admission. To investigate recurring waits, run the [loopback probe](TESTING.md#concurrent-http-reads)
+on a disposable root. The limit is per app, not a cross-process lock, per-user rate limit,
+fairness guarantee or production capacity target.
 
 ## Docker
 
@@ -249,7 +253,9 @@ The API healthcheck uses `/health`, and the web healthcheck uses the same-origin
 `/api/retention/system-status`; both allow System to show empty/first-failed state.
 `/ready` separately requires a reconciled score publication. Run
 `docker compose run --rm --build pipeline` to populate the volume; the API serves it read-only.
-Both images use an unprivileged user. The API installs only binary wheels from its own
+The three Compose services run as unprivileged users, drop all Linux capabilities and
+set `no-new-privileges`. CI compares the installed API and pipeline Python distributions
+against their locks inside the images. The API installs only binary wheels from its own
 hash lock, including pinned `pip` and `setuptools`. Building the API target with BuildKit
 does not require the pipeline wheelhouse. For a local API-only install see the
 [serving instructions](../README.md#serve-an-existing-synthetic-publication-without-training-tools).

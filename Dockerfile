@@ -27,7 +27,9 @@ CMD ["retentionops", "events", "--root", "/workspace"]
 # BuildKit can build this target without downloading or resolving the training stack.
 FROM base AS api
 COPY requirements-api.lock ./
+# The slim base can include build tools absent from the reviewed serving environment.
 RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-api.lock \
+    && python -m pip uninstall --yes wheel packaging \
     && python -m pip check
 COPY src/retentionops ./retentionops
 USER appuser
