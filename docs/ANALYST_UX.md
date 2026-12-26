@@ -1,0 +1,76 @@
+# Analyst workspace: from capacity to a review queue
+
+Start with a constraint: **how many subscribers can the team review?** The chart shows how
+many historical churners fall within that many high scores. The action beside it opens the
+same group. Neither the ranking nor the simulated outcomes measure the effect of contacting
+anyone. [Rendered views and release-switch drill](evidence/ROP-020_2026-12-25.md).
+
+## Five views, one investigation
+
+| View | What to do | What to check |
+|---|---|---|
+| System `/` or `/system` | Set review capacity, then open the queue | Cutoff, historical recall and precision, expected random capture, eligible and churned counts. Follow the release link to checksums and pipeline history. |
+| Overview `/overview` | Compare the top 10% with the whole scored cohort | A risk band is a probability range. It need not contain the same people as a ranked percentage. The five highest scores open individual reviews. |
+| Risk explorer `/risk` | Search, filter, page and step between subscribers | The group size stays fixed. The match count changes. Compare observed activity, payments, plan and availability dates, not invented explanations. |
+| Cohorts `/cohorts` | Select a cutoff to compare it with the previous mature cohort | The selected bar and table row move together. The change is in percentage points, computed from unrounded rates. Each cutoff has its own denominator. |
+| Data & model `/status` | Trace the source and selected model | Inspect the feature origin, watermark, validation evidence, source identifiers and recorded attempts. |
+
+## Why the screen changed
+
+The earlier [System entry](evidence/rop-019-review.png) prioritized release metadata. A reader
+could see recall, but could not open the group behind it. The [new entry](evidence/rop-020-review.png)
+keeps the cutoff and verification result above the chart. Problems appear before the chart.
+The normal case leaves more space for the ranking, the cohort table and one primary action.
+
+- [Linear's interface redesign](https://linear.app/now/how-we-redesigned-the-linear-ui) informed
+  the compact navigation and quieter header. The five destinations remain visible on a phone.
+- [Tableau's dashboard guidance](https://help.tableau.com/current/pro/desktop/en-us/dashboards_best_practices.htm)
+  informed the placement of the main comparison and its action together, ahead of diagnostics.
+- [Datawrapper on color](https://www.datawrapper.de/blog/10-ways-to-use-fewer-colors-in-your-data-visualizations)
+  informed the solid blue ranking and dashed gray reference. Text and line style distinguish
+  them without relying on color. Neither curve is a projected retention gain.
+- [Carbon's data tables](https://carbondesignsystem.com/components/data-table/usage/) and
+  [GOV.UK's table patterns](https://design-system.service.gov.uk/components/table/) informed
+  the filter placement, row headers and numeric alignment. Public Sans uses tabular figures.
+  On phones, observed inputs sit under each subscriber ID. Wide cohort tables keep the date
+  visible as the user scrolls to the right. Focus the table and use the arrow keys.
+
+The app bundles Public Sans and Lucide locally. The standalone build includes their notices
+under `/licenses/public-sans.txt` and `/licenses/lucide.txt`. No external font, chart,
+analytics or hosted inference service is required.
+
+## Interaction contract
+
+- Use the slider or arrow keys to set 5–100% in five-point steps. Home and End select the
+  limits. The URL stores the choice as `depth`; changing it does not fetch more data or run
+  inference. Reloading the chart uses the then-active release. Its **review link**, in contrast,
+  records both `top_pct` and the full `model_version`.
+- The plotted x-coordinate and random reference use actual reviewed rows / test rows after
+  rounding up. Recall divides captured churners by all churners. Precision divides the same
+  count by reviewed rows. The fixed 10% evaluation below the chart does not change.
+- Applying filters starts on page one. Clear removes filters without leaving the queue.
+  Show all subscribers drops the size limit but retains the release check. The main Risk
+  navigation link opens the current unrestricted ranking. High means ≥40%, watch 20% to
+  below 40%, lower below 20%. These are triage bands, not campaign thresholds.
+- Page changes move focus to the first new subscriber. Enter opens the review. Previous and
+  Next stay on the displayed page; Escape returns focus to the last selected subscriber.
+  The browser cancels superseded requests and checks the returned ID, release, source,
+  cutoff and probability. Individual outcomes are absent from the list and detail contracts.
+- A stale queue must show a recovery link and no scores. A detail already opened from a
+  verified ranking can continue to read **that version** after a switch. See the
+  [operator procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
+
+## Evidence and exceptions
+
+System uses its own read so it can show a failed first attempt without any active model.
+An invalid publication hides the metrics. A later failed attempt does not suppress a valid
+prior release. A missing model file is a separate warning: stored scores can remain readable
+when the model is not eligible for restore. `running` is a recorded state, not a heartbeat.
+Source attempts count event revisions; model attempts count scored subscribers. Cloud and
+authentication remain unconfigured. Snapshot runs have no event watermark.
+
+**Generate insight** is optional. Ollama receives allowlisted synthetic aggregates, not the
+curve, the chosen capacity, or subscriber records. The API constructs the observations from
+approved IDs. The browser checks release identity and moves focus to existing evidence for
+cohorts, source coverage or average precision. Missing validation evidence is `N/A`.
+The dashboard remains usable during inference and on failure. [Native AI drill](evidence/ROP-019_2026-12-25.md).

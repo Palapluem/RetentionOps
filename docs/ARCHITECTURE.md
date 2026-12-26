@@ -1,0 +1,102 @@
+# Architecture
+
+## Implemented local slice
+
+```mermaid
+flowchart LR
+  G[Synthetic generator or synthetic JSONL file] --> I[Staged intake: schema, identity, revision, watermark]
+  I --> R[(Immutable event release + quality manifest)]
+  R --> F[Point-in-time features + mature renewal labels]
+  F --> Q[(Immutable CSV / typed Parquet feature release)]
+  Q --> T[Train-only Logistic Regression + bounded histogram boosting candidates]
+  T --> E[Validation-only selection, then frozen test evaluation]
+  E --> M[(Immutable selected model + source lineage)]
+  E --> P[Atomic publication]
+  M --> P
+  P --> S[(SQLite active release + features + scores + successful run)]
+  S --> A[Typed read-only FastAPI workspace]
+  S --> O[Read-only System inspection + model-byte checksum]
+  M --> O
+  O --> A
+  A --> X[Same-origin allowlisted proxy]
+  X --> U[Next.js analyst workspace]
+```
+
+`events.py` owns event schema, local intake, immutable raw source releases, quality reports and
+point-in-time feature derivation. `data.py` owns the earlier snapshot schema/intake;
+`training.py` owns train-only model fitting and validation-only candidate selection;
+`pipeline.py` coordinates model selection, artifacts and lineage; `storage.py` owns
+publication transactions. `serving.py` reads consistent workspace views and `runs.py`
+records actual attempts; `api.py` serves bounded results. `cli.py` exposes generation,
+ingestion, replay and the one-command demo; `apps/web/` provides Next.js/TypeScript.
+Shared Python stays in `src/retentionops/`.
+
+`system_status.py` inspects publication state and readable run history without creating a
+database. It verifies the selected artifact's checksum without loading executable model
+serialization. Publication reconciliation and artifact integrity are separate status fields.
+The Next.js root and `/system` consume this independent endpoint; retention Overview lives
+at `/overview` and the other analyst views keep their named routes.
+
+Synthetic event intake copies the input into staging, validates all rows and revisions against
+the declared completeness watermark, writes deterministic provenance, then renames the
+release directory atomically. Replay verifies the raw hash and quality evidence before
+derivation. Feature Parquet and model artifacts are immutable and content-addressed. SQLite
+commits manifest, feature snapshots, predictions, the active pointer and successful run
+state together. Failed attempts remain observable without replacing the active release.
+A workspace request reads the active manifest and views within one read transaction,
+preventing mixed model releases. Customer detail requests pin the displayed model version.
+Every model entrypoint records an attempt, and conflicting replays of features or scores
+reject before changing the active release. Model status exposes the selected family,
+candidate, configuration and validation AP for Logistic Regression, histogram boosting and
+historical LightGBM releases. API and restore use published scores, not executable models.
+
+Local constraints: the event adapter accepts only the synthetic event schema and IDs; it is
+not a real-data/KKBox source adapter. One pipeline writer per root; CSV intake materializes in
+memory; SQLite serves small demos; no cloud scheduler or service integration has been verified.
+The legacy `all` command still uses simulated snapshot features. Model selection uses validation
+average precision and evaluates the frozen test cohort once. System identifies local SQLite,
+simulated source/labels, cloud not connected and authentication not configured.
+
+An explicit, optional `publish-gcp` adapter accepts only a validated synthetic event release.
+It uploads source bytes, manifest and typed bronze rows to existing GCS/BigQuery resources,
+using create-only object generation preconditions, deterministic load-job IDs and streamed
+field/hash/key/lineage reconciliation. Fakes cover protocol behavior; no Google Cloud calls
+have been made and no resource is provisioned.
+
+```mermaid
+flowchart LR
+  R[(Local immutable synthetic event release)] -. explicit command after separate approval .-> G[(Existing private versioned GCS)]
+  G -. typed bronze artifact .-> B[(Existing partitioned BigQuery table)]
+```
+
+The web proxy remains a fixed server-side destination with allowlisted paths. Local ports bind
+to loopback and production authentication is open. Risk query state is encoded in the URL.
+
+## Target cloud architecture (planned)
+
+```mermaid
+flowchart TB
+  D[Authorized historical / synthetic sources] --> G[(Private GCS versioned raw)]
+  G --> I[Cloud Run ingestion job]
+  I --> B[(BigQuery bronze)]
+  B --> F[Polars/PyArrow + SQL normalization and PIT features]
+  F --> Q[(BigQuery silver/gold/analytics/features)]
+  Q --> T[Cloud Run training job: approved candidates only]
+  T --> M[(GCS model + experiment manifests)]
+  M --> P[Cloud Run scoring job]
+  Q --> P
+  P --> S[(BigQuery governed risk mart)]
+  S --> A[Private FastAPI Cloud Run service]
+  A --> U[Next.js TypeScript dashboard]
+  C[Cloud Scheduler] -.-> I
+  C -.-> P
+  O[GitHub OIDC delivery] -.-> A
+  L[Cloud Logging / Monitoring] -.-> I
+  L -.-> T
+  L -.-> P
+```
+
+No resources in this diagram are claimed to exist. Region, account/project, billing alerts,
+IAM, API enablement and teardown need a verified plan and owner approval before creation.
+Batch-first serving decouples analyst requests from expensive model execution. BigQuery
+queries must use governed views, partition predicates and maximum bytes billed.

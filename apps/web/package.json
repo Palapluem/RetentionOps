@@ -1,0 +1,35 @@
+{
+  "name": "retentionops-web",
+  "version": "0.1.0-dev.1",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build && node scripts/prepare-standalone.mjs",
+    "start": "node scripts/start.mjs",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome check --write .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "generate:types": "python ../../scripts/export_contracts.py",
+    "test:e2e": "playwright test",
+    "test:ai:local": "RETENTIONOPS_LIVE_AI=1 playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/public-sans": "5.3.1",
+    "lucide-react": "1.96.0",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@biomejs/biome": "2.6.4",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,7 @@
+# Serving only. Resolve against requirements.lock to match the development environment.
+fastapi
+pydantic
+uvicorn
+# Python 3.11 venv can seed older versions that a runtime-only lock audit misses.
+pip
+setuptools

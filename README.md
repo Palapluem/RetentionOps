@@ -1,2 +1,285 @@
 # RetentionOps
-The Production-Style Customer Churn Intelligence Platform
+
+Customer churn intelligence with traceable event features, temporal model selection and a
+Next.js analyst workspace. **Local synthetic implementation under development.** The optional
+GCS/BigQuery adapter is fake-client tested only. GCP deployment, real-data access, production
+authentication and release gates remain open. No cloud resources have been provisioned.
+
+```text
+Synthetic JSONL → staged validation → immutable source release
+  → known-at-cutoff revisions → point-in-time CSV / typed Parquet features
+  → train-only Logistic Regression / bounded sklearn histogram boosting candidates
+  → validation-only selection → frozen test evaluation + constant-prior reference
+  → immutable selected model → atomic features / scores / successful run publication
+  → typed FastAPI workspace → same-origin Next.js proxy → analyst workspace
+```
+
+On **Retention review**, choose how many subscribers to review. The chart compares the
+share of historical churners found by the ranking with the average expected from random
+selection. Open that exact group, filter it and step through the observed inputs for each
+subscriber. If the active model changes, an old queue link asks you to choose a new group.
+The fixed test evaluation and published scores do not change when you move the slider.
+
+[Desktop review](docs/evidence/rop-020-review.png) · [Mobile review](docs/evidence/rop-020-mobile.png) ·
+[Ranked queue](docs/evidence/rop-020-queue.png) · [Verification and limits](docs/evidence/ROP-020_2026-12-25.md)
+
+System also reports publication checks, model-artifact integrity, source and label provenance,
+and actual pipeline attempts. Select the release link or expand **Source & artifact evidence**
+to inspect the identifiers and checksums. A [missing finish](docs/OPERATIONS.md#investigate-an-unfinished-attempt)
+remains visible after ten newer successes. Verify the process before starting another writer.
+Serving uses local SQLite. Cloud and production authentication are not configured.
+
+| Web route | View |
+|---|---|
+| `/` or `/system` | System: retention review, release evidence and attempts |
+| `/overview` | Retention Overview |
+| `/risk` | Risk explorer and model-pinned customer details |
+| `/cohorts` | Cohort analytics |
+| `/status` | Data & model lineage and selection details |
+
+All sources and outcomes remain generated synthetic data. Approved real-source access and
+a business ground-truth definition are still open gates.
+
+## Run with Docker
+
+```bash
+docker compose -p retentionops-day1 up --build --wait api web
+docker compose -p retentionops-day1 run --rm --build pipeline
+```
+
+Open the product at <http://127.0.0.1:3000/> and API reference at
+<http://127.0.0.1:8000/docs>. API and web ports bind to loopback; the API volume is read-only.
+The named project keeps its generated demo state in a local volume.
+`docker compose -p retentionops-day1 down` stops the containers and preserves demo data.
+API/web healthchecks allow startup on a fresh volume, where System shows an empty publication.
+Run the pipeline and refresh to inspect the published release. `/ready` remains the separate
+score-readiness check and returns 503 until a valid release exists.
+
+The API build uses `requirements-api.lock` and does not need training wheels. This
+[review candidate](docs/evidence/ROP-030_2026-12-26.md) replaces LightGBM in **new training**
+with scikit-learn's `HistGradientBoostingClassifier`. It does not patch
+[older environments](https://github.com/Palapluem/RetentionOps/issues/27). Use a fresh venv or
+rebuild the image. Existing verified LightGBM scores remain readable without loading the model.
+Keep experiments in a separate data root or Compose project until the owner approves the change.
+
+### Serve an existing synthetic publication without training tools
+
+From the checkout, use a fresh Python 3.11 environment. Point `RETENTIONOPS_ROOT` at the
+existing demo root (the parent of `artifacts/`). Without a publication `/ready` returns 503.
+Do not import external models.
+
+```bash
+python3.11 -m venv .venv-api
+.venv-api/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements-api.lock
+.venv-api/bin/python -m pip check
+.venv-api/bin/python -I scripts/check_python_inventory.py requirements-api.lock
+PYTHONPATH=src .venv-api/bin/python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000
+```
+
+Do not install the full project or run the pipeline in `.venv-api`. Keep one local API worker
+and one pipeline writer per root. This environment can serve verified scores from all
+supported families without deserializing a model. A 503 with `Retry-After: 1` means verification
+is busy. [Check service status](docs/OPERATIONS.md#concurrent-workspace-reads) before treating
+a 503 without that header as a capacity issue.
+
+## Inspect or restore a local publication
+
+After the [manual setup](#run-manually), use `retentionops releases` to inspect the current
+model version and available restore targets. **Only `verified` targets can be restored.**
+New publications bind the exact feature rows, probabilities and model checksum to the model
+version. System distinguishes these from older releases that support aggregate checks only.
+
+```bash
+retentionops releases
+retentionops restore-release --model-version 'TARGET_VERSION' --expected-active 'CURRENT_VERSION'
+```
+
+Use the full IDs and pass the same `--root` to both commands if you run outside the demo root.
+The CLI rechecks the target and current version before switching. It does not train or load a
+model. See the [recovery runbook and demo](docs/OPERATIONS.md#local-rollback--replay) and
+[observed results](docs/evidence/ROP-018_2026-12-25.md).
+
+## Optional local AI insight (no API key)
+
+On System, select **Generate insight** to ask a local model to highlight one or two findings.
+Follow the link to check cohort counts, average precision or source coverage on the same page.
+If the publication changes or fails verification during generation, refresh before trying again.
+The dashboard works without Ollama.
+
+Ollama receives a fixed prompt and allowlisted synthetic aggregates. It selects observation
+and next-step IDs. RetentionOps supplies the text, numbers and link destinations. The browser
+sends no request body. No subscriber IDs, event rows or individual scores go to the model.
+
+For AI, run the API and web app natively using the [manual setup](#run-manually). The default
+Docker Compose path intentionally leaves Ollama disconnected; it does not expose the host model
+server or put model files in a container volume. On macOS, start Ollama in a separate terminal:
+
+```bash
+# Terminal 1: keep this running on loopback.
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 ollama serve
+# Terminal 2: only if the model isn't already installed.
+ollama pull qwen3:4b-instruct
+```
+
+Then start the native API and web app following the manual setup, and select **Generate insight**
+on the System dashboard. The first model pull downloads about 2.5 GB and requires internet access;
+it does not require an account, API key, or hosted credits. The
+[Qwen3 4B instruct model](https://ollama.com/library/qwen3%3A4b-instruct) is listed under Apache
+2.0 at about 2.5 GB. Model files stay in the local Ollama directory outside Git and Docker.
+Native Ollama can use Apple Metal. The local API defaults to `http://127.0.0.1:11434`.
+
+Use a trusted Ollama build that supports `GET /api/status` and the `:local` model suffix.
+The API checks for `cloud.disabled: true` **before** each chat; otherwise it sends no prompt.
+Older runtimes may need updating. See [local operations](docs/OPERATIONS.md), the
+[AI boundary review](docs/evidence/ROP-030_AGENT_SECURITY_2026-12-26.md) and Ollama's
+[local-only configuration](https://docs.ollama.com/faq).
+
+This is optional local inference, not a production AI service. Generated observations are
+advisory, use synthetic holdout metrics, and do not establish live performance, causation, or
+campaign ROI. See [local operations](docs/OPERATIONS.md) for enablement and failure behavior.
+
+## Receive and replay a source in separate stages
+
+Run `retentionops events --customers 650` for the one-command synthetic demo; `retentionops all`
+preserves the earlier snapshot smoke path. To exercise the first pipeline as separate,
+replayable stages:
+
+```bash
+retentionops generate-events --output data/incoming/demo-events.jsonl --customers 650
+retentionops ingest-events --input data/incoming/demo-events.jsonl \
+  --source-id demo-feed --complete-through 2026-11-03
+# Copy source_release_id from the intake report:
+retentionops run-events --source-release 'PASTE_SOURCE_RELEASE_ID'
+```
+
+Intake validates the staged bytes and atomically publishes a content-addressed release under
+`data/events/`. Replay verifies its checksum and quality manifest before features, training,
+temporal evaluation and publication. Identical input is idempotent; failed intake publishes no
+release. The adapter accepts the synthetic event contract only, not KKBox or real customer
+data. See [event and renewal semantics](docs/EVENT_CONTRACT.md). These are simulated
+subscription opportunities, not a real-world accuracy result.
+Generation and intake appear as separate source-stage attempts; successful source stages
+do not activate a model. Their Output rows count event revisions, while model-run rows count
+scored customers. See [operation boundaries](docs/OPERATIONS.md).
+
+## Run manually
+
+### Optional GCS/BigQuery adapter
+
+An explicit `retentionops publish-gcp` command can upload a validated synthetic source and
+load a bronze artifact into existing private/versioned GCS and BigQuery resources. Install the
+separate hash-locked SDK set only for an approved run. The command requires explicit upload and
+query byte caps; it is never called by local training, API or UI startup and does not provision
+resources. No GCP account/project or real cloud job has been verified. See the
+[cloud ingestion contract](docs/CLOUD_INGESTION.md) and [resource approval gate](docs/CLOUD_ONBOARDING_TH.md).
+
+Python 3.11 and Node.js 24+ are the supported baselines (macOS Node 26 and container/CI
+Node 24 are checked). Choose an available port if the Compose environment is running.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r requirements.lock
+python -m pip install --no-deps --no-build-isolation -e .
+python -I scripts/check_python_inventory.py requirements.lock --project pyproject.toml
+retentionops events --customers 650
+python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, activate the same venv and start the web app:
+
+```bash
+source .venv/bin/activate
+cd apps/web
+npm ci
+npm run build
+npm run start
+```
+
+Open <http://127.0.0.1:3000/> for the Next.js workspace. The API root at port 8000 retains
+the earlier smoke HTML. The server-only `RETENTIONOPS_API_URL` defaults to
+`http://127.0.0.1:8000`; no backend credentials are sent to the browser.
+`RETENTIONOPS_ROOT` selects the API's data root. Training is an explicit CLI step and never
+runs when an API or UI request starts.
+`retentionops all` retains the legacy simulated-snapshot smoke path; `events` derives
+features from raw simulated subscription/activity/payment/renewal events. Default cutoffs
+and evaluation freeze (2026-11-03) are fixed for reproducibility. Run one writer per root.
+
+## Verify
+
+```bash
+source .venv/bin/activate
+RETENTIONOPS_ROOT="$(mktemp -d)" bash scripts/local_smoke.sh
+python scripts/export_contracts.py
+python -m pip check
+python -m pip_audit -r requirements-api.lock --require-hashes --disable-pip --strict
+python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip --strict
+python -m pip_audit -r requirements.lock --require-hashes --disable-pip --strict
+python scripts/check_repository.py
+npm --prefix apps/web ci
+npm --prefix apps/web run lint
+npm --prefix apps/web run typecheck
+npm --prefix apps/web audit --audit-level=moderate
+npm --prefix apps/web run build
+cd apps/web
+npx playwright install chromium
+npm run test:e2e
+```
+
+To compare the selected model with Logistic Regression and a 3:1 soft vote, run
+`python scripts/compare_ensemble.py`. This generates two disposable smoke examples. The
+[full paired study](docs/evidence/ROP-031_2026-12-26.md) did not establish a clear gain over
+Logistic Regression alone. The challenger never writes to the serving store or changes the trainer.
+
+To measure a larger synthetic run without changing your current publication, use
+`python scripts/measure_scale.py --customers 2000`. The [scale probe](docs/TESTING.md#local-scale-probe)
+reports CLI time, peak memory and verified API read timings. See [results and limits](docs/evidence/ROP-027_2026-12-26.md).
+For [concurrent HTTP reads](docs/TESTING.md#concurrent-http-reads), run `python scripts/measure_concurrency.py`.
+
+Browser tests launch the built web app and API on ports 3100 and 8100 with a fresh temporary
+synthetic fixture. The default suite disables inference. With the same setup and the local
+model running, use `npm run test:ai:local` from `apps/web` to test the real browser → API →
+Ollama path. See the [live test and release-switch drill](docs/evidence/ROP-019_2026-12-25.md).
+
+Include System state, API-backed values, URL filters/pagination, pinned details,
+error/retry, loading, proxy bounds, desktop/mobile accessibility and keyboard scrolling in
+verification, and record observed results in `docs/evidence/`. CI includes the complete
+Compose web → API → published event-data path without cloud credentials. Its container job
+is configured to check empty startup and failed-intake history with `/ready` at 503 before
+running a successful pipeline and requiring `/ready` at 200. It also checks that a queue
+link fails after a model change and returns the same first page after a verified restore.
+OpenAPI/TypeScript schemas are generated and checked for drift; unsupported schema
+constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest cover Python.
+
+## Project evidence and guides
+
+- [Event and renewal contract](docs/EVENT_CONTRACT.md), [analyst UX](docs/ANALYST_UX.md)
+- [Product scope](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md)
+- [Thai learning log](docs/LEARNING_LOG_TH.md), [operations](docs/OPERATIONS.md)
+- [Cloud onboarding and concrete resource plan](docs/CLOUD_ONBOARDING_TH.md)
+- [Wayfinder map](https://github.com/Palapluem/RetentionOps/issues/5), [backlog](docs/BACKLOG.md)
+- [Day 1 evidence](docs/evidence/DAY1_2026-11-03.md), [event-run evidence](docs/evidence/events_run.json)
+- [Security audit, overload and integration checks](docs/evidence/ROP-029_2026-12-26.md)
+- [ML evaluation protocol](docs/ML_EVALUATION.md), [synthetic model card](docs/MODEL_CARD.md)
+- [LightGBM candidate evidence](docs/evidence/ML_LIGHTGBM_2026-11-04.md) and [training/publication seam evidence](docs/evidence/ML_TEST_SEAMS_2026-11-04.md)
+- [Source-intake evidence](docs/evidence/source_intake_2026-11-03.json), [Day 1–4 re-audit](docs/evidence/DAYS1_4_REAUDIT_2026-11-07.md)
+- [Integrated System dashboard and bootstrap evidence](docs/evidence/SYSTEM_WORKSPACE_2026-11-07.md)
+- [Testing](docs/TESTING.md), [risks](docs/RISK_REGISTER.md), [release gates](docs/RELEASE_AUDIT.md)
+
+## Understand and extend
+
+- [Product scope and implementation status](docs/PRD.md)
+- [Implemented and target architecture](docs/ARCHITECTURE.md)
+- [Data, label and license contracts](docs/DATA_CONTRACT.md)
+- [ML evaluation protocol](docs/ML_EVALUATION.md)
+- [Decisions and alternatives](docs/DECISIONS.md)
+- [Thai learning log](docs/LEARNING_LOG_TH.md)
+- [Testing strategy](docs/TESTING.md), [risk register](docs/RISK_REGISTER.md)
+- [Release gates](docs/RELEASE_AUDIT.md), [backlog](docs/BACKLOG.md)
+- [Local source-intake and replay evidence](docs/evidence/source_intake_2026-11-03.json)
+- [Optional GCS/BigQuery ingestion contract and limits](docs/CLOUD_INGESTION.md)
+
+The owner has not approved a GCP project, billing, IAM or public exposure. Real-data access
+needs a verified rights and label review; SQLite serving and service identity need adaptation
+before deployment. The original Execution Kit, raw data, model binaries, databases and secrets
+are excluded from Git; Docker build contexts exclude the kit and generated data.
