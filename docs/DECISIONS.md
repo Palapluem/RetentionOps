@@ -38,6 +38,7 @@
 | 2026-12-26 | Admit one full verification per local API instance, before opening SQLite | Eight concurrent scans made each other slower. Queueing preserves an independent snapshot and fresh verification for every request, at the cost of waiting behind slower scans. [Measurements](evidence/ROP-028_2026-12-26.md). |
 | 2026-12-26 | Evaluate a v3 histogram trainer in a separate review branch; keep v1/v2 verification | The [paired evaluation](evidence/ROP-030_2026-12-26.md) removes the affected training package without hiding an advisory. Holdout results vary; keep validation-only selection and require owner review before adopting a different family. |
 | 2026-12-26 | Require positive local-only status and a local source on each optional chat | A loopback listener alone cannot establish where inference runs. Refuse ambiguous output and leave the dashboard usable on unsupported runtimes. [Trust boundaries](evidence/ROP-030_AGENT_SECURITY_2026-12-26.md). |
+| 2026-12-26 | Keep the 3:1 soft vote offline; leave the v3 training protocol unchanged | The validation gate improved AP versus v3 on 650-customer events, but its paired interval versus Logistic Regression included zero. The [predeclared study](evidence/ROP-031_2026-12-26.md) did not justify promoting a more complex policy or restoring the affected dependency. |
 
 Revisit a decision when measured evidence changes its assumptions. Record that evidence and
 the relevant issue/PR; do not silently expand infrastructure or label semantics.

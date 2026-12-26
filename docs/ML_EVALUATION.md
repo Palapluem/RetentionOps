@@ -79,3 +79,18 @@ and the [paired candidate evaluation](evidence/ROP-030_2026-12-26.md). Historica
 [LightGBM results](evidence/ML_LIGHTGBM_2026-11-04.md) describe the prior trainer. V1 and
 v2 retain their original verification rules. Restoring a verified release reads its
 materialized scores; training again on v3 always creates a different identity from v2.
+
+## Offline ensemble comparison
+
+The [ROP-031 study](evidence/ROP-031_2026-12-26.md) does not add a candidate to v3.
+It compares four predeclared policies: current v3, standalone Logistic Regression, a fixed
+weighted vote and a gate that selects the vote only if its validation AP strictly exceeds
+Logistic Regression's. The fixed vote averages class probabilities, not ranks, logits or
+predicted labels: `0.75 × LR + 0.25 × hgb_001`. These weights were fixed before measuring.
+The LR and fixed-vote policies each have their own frozen test evaluation. The gate uses
+the corresponding result after deciding on validation; the v3 arm still evaluates only its
+normal winner and references. No extra tree receives an individual test score.
+
+The comparison uses temporary synthetic roots only. It cannot publish a winner. Do not use
+the observed September scores to change weights, retry particular seeds, pick a capacity or
+promote the strongest-looking reference. A future proposal requires fresh evaluation data.

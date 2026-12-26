@@ -94,6 +94,24 @@ rejection and wait expiry deterministically. A held scan cannot block liveness o
 Expired and rejected requests must not run later. Only capacity errors carry `Retry-After`.
 [Audit and live proxy checks](evidence/ROP-029_2026-12-26.md).
 
+## Paired model study (no publication)
+
+```bash
+python -m pytest -W error -q tests/test_ensemble_study.py
+python scripts/compare_ensemble.py
+python scripts/compare_ensemble.py --full
+```
+
+The default generates only smoke fixtures and returns `meets_gate: null`. `--full` runs all
+124 paired cohorts in [issue #54](https://github.com/Palapluem/RetentionOps/issues/54).
+Add `--details` for the seed, dataset digest, validation scores, queue changes and score
+digests per trial. No subscriber rows, trained models or SQLite stores are exported. Use
+an isolated working environment as in the README. No LightGBM install or network service
+is required. A failed model comparison returns `meets_gate: false`, not a failing test
+process. A generation, validation or evaluation error aborts the run instead of dropping a
+seed. The report compares the challenger with v3 and LR; the separate historical measurement
+is recorded in [the evidence](evidence/ROP-031_2026-12-26.md).
+
 ## Source attempt and retry drill
 
 Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.
