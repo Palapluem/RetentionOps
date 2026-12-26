@@ -11,9 +11,6 @@ RUN python -m pip download --no-cache-dir --only-binary=:all: --require-hashes \
     -r requirements.lock --dest /wheels
 
 FROM base AS pipeline
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
 COPY requirements.lock ./
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
     python -m pip install --no-index --find-links=/wheels --require-hashes -r requirements.lock \

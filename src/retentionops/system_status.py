@@ -8,6 +8,7 @@ from typing import Literal
 
 from . import serving
 from .data import sha256_file
+from .integrity import MODEL_PATTERN
 from .serving import Contract, ModelStatus, RunInfo
 from .storage import read_connection
 
@@ -43,7 +44,7 @@ class SystemStatus(Contract):
 
 
 def model_artifact_state(root: Path, release: ModelStatus) -> str:
-    if not re.fullmatch(r"synthetic-(?:logreg|lightgbm)-[a-f0-9]{64}", release.model_version):
+    if not re.fullmatch(MODEL_PATTERN, release.model_version):
         return "unavailable"
     path = root / "artifacts" / "models" / release.model_version / "model.joblib"
     try:

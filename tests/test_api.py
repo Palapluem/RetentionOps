@@ -35,9 +35,9 @@ def test_live_endpoints_and_active_model_isolation(publication):
     assert client.post("/api/v1/risk").status_code == 405
 
 
-def test_overview_reports_the_selected_lightgbm_candidate(tmp_path):
+def test_overview_reports_the_selected_histogram_candidate(tmp_path):
     manifest = run_pipeline(tmp_path, customers=100, seed=2)
-    assert manifest["selection"]["selected_model_family"] == "lightgbm"
+    assert manifest["selection"]["selected_model_family"] == "hist_gradient_boosting"
 
     overview = TestClient(create_app(tmp_path)).get("/api/v1/overview").json()
 

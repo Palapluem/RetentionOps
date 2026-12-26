@@ -22,7 +22,13 @@ from .data import (
     ingest_snapshots,
     sha256_file,
 )
-from .integrity import encoded_features, evaluation_hash, publication_hash
+from .integrity import (
+    CURRENT_PROTOCOL,
+    MODEL_PREFIXES,
+    encoded_features,
+    evaluation_hash,
+    publication_hash,
+)
 from .runs import tracked_run
 from .storage import publish
 from .training import train_selected
@@ -84,7 +90,7 @@ def fit_and_publish(
             "numpy",
             "scipy",
             "scikit-learn",
-            "lightgbm",
+            "threadpoolctl",
             "joblib",
             "pydantic",
             "fastapi",
@@ -93,7 +99,7 @@ def fit_and_publish(
     }
     config = {
         "seed": seed,
-        "protocol": "temporal-v2-validation-selection",
+        "protocol": CURRENT_PROTOCOL,
         "selection_metric": selection["metric"],
         "selected_candidate": selection["selected_candidate"],
         "selected_model_family": selection["selected_model_family"],
@@ -131,10 +137,7 @@ def fit_and_publish(
         "evaluation_freeze": str(as_of),
         "config": config,
     }
-    model_prefix = {
-        "logistic_regression": "synthetic-logreg",
-        "lightgbm": "synthetic-lightgbm",
-    }[selection["selected_model_family"]]
+    model_prefix = MODEL_PREFIXES[CURRENT_PROTOCOL][selection["selected_model_family"]]
     version = model_prefix + "-" + canonical_hash(identity)
     model_root = root / "artifacts" / "models"
     model_root.mkdir(parents=True, exist_ok=True)
