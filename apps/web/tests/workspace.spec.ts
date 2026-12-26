@@ -205,6 +205,17 @@ test("loading state is announced while a response is pending", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Highest-risk subscribers" })).toBeVisible();
 });
 
+test("dashboard and proxy responses prevent framing, sniffing and referrer leakage", async ({
+  request,
+}) => {
+  for (const path of ["/", "/risk", "/api/retention/workspace", "/api/retention/not-found"]) {
+    const headers = (await request.get(path)).headers();
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["referrer-policy"]).toBe("no-referrer");
+  }
+});
+
 test("proxy rejects arbitrary resources, URLs and invalid filters", async ({ request }) => {
   expect((await request.get("/api/retention/anything")).status()).toBe(404);
   expect((await request.get("/api/retention/workspace?url=http://example.com")).status()).toBe(400);

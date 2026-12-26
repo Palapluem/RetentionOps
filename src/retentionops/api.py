@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -47,7 +48,22 @@ class HTTPValidationError(Contract):
     detail: str | list[ValidationError]
 
 
-READ_ERRORS = {503: {"model": ErrorDetail, "description": "Publication or history unavailable"}}
+# One scan and at most 15 waiters per application. The web proxy waits five seconds.
+VERIFICATION_CAPACITY = 16
+VERIFICATION_WAIT_SECONDS = 3.0
+BUSY_RESPONSE = {
+    "model": ErrorDetail,
+    "description": "Verification busy",
+    "headers": {
+        "Retry-After": {
+            "description": "Seconds to wait. Present only when verification capacity is busy.",
+            "schema": {"type": "integer", "const": 1},
+        }
+    },
+}
+READ_ERRORS = {
+    503: {**BUSY_RESPONSE, "description": "Verification busy or publication unavailable"}
+}
 FILTER_ERRORS = {
     **READ_ERRORS,
     422: {"model": HTTPValidationError, "description": "Invalid, repeated or unsupported filter"},
@@ -97,9 +113,38 @@ def create_app(root: Path | None = None) -> FastAPI:
     data_root = (root or Path(os.getenv("RETENTIONOPS_ROOT", "."))).resolve()
     application = FastAPI(title="RetentionOps Synthetic Analytics API", version=__version__)
 
-    # Concurrent full scans contend in a single Python worker. Wait before opening
-    # SQLite, never share a connection or reuse a previous verification result.
+    @application.middleware("http")
+    async def response_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    # Bound both the workers waiting for a scan and their time spent waiting.
+    # Neither rejected nor waiting requests hold a SQLite snapshot.
+    capacity = BoundedSemaphore(VERIFICATION_CAPACITY)
     verification = Lock()
+
+    def busy():
+        return HTTPException(
+            503, "Verification is busy. Retry shortly.", headers={"Retry-After": "1"}
+        )
+
+    @contextmanager
+    def verification_slot():
+        if not capacity.acquire(blocking=False):
+            raise busy()
+        try:
+            if not verification.acquire(timeout=VERIFICATION_WAIT_SECONDS):
+                raise busy()
+            try:
+                yield
+            finally:
+                verification.release()
+        finally:
+            capacity.release()
 
     def query(function, *args, **kwargs):
         try:
@@ -112,7 +157,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             ) from exc
 
     def read(function, *args, **kwargs):
-        with verification:
+        with verification_slot():
             return query(function, *args, **kwargs)
 
     @application.get("/health", response_model=Health)
@@ -144,21 +189,30 @@ def create_app(root: Path | None = None) -> FastAPI:
     def workspace(criteria: Annotated[dict, Depends(risk_filters)]):
         return read(serving.workspace, **criteria)
 
-    @application.get("/api/v1/jobs", response_model=serving.JobPage, responses=READ_ERRORS)
+    @application.get(
+        "/api/v1/jobs",
+        response_model=serving.JobPage,
+        responses={503: {"model": ErrorDetail, "description": "Job history unavailable"}},
+    )
     def jobs():
         if not (data_root / "artifacts/serving.sqlite").exists():
             return serving.JobPage(publication_present=False, items=[], unfinished=None)
         return query(serving.jobs)  # Operational history does not scan the publication.
 
-    @application.get("/api/v1/system-status", response_model=SystemStatus)
+    @application.get(
+        "/api/v1/system-status", response_model=SystemStatus, responses={503: BUSY_RESPONSE}
+    )
     def system_status():
-        with verification:
+        with verification_slot():
             return inspect_system(data_root)
 
     @application.post(
         "/api/v1/insights",
         response_model=LocalInsight,
-        responses={403: {"model": ErrorDetail, "description": "Local UI action required"}},
+        responses={
+            403: {"model": ErrorDetail, "description": "Local UI action required"},
+            503: BUSY_RESPONSE,
+        },
         openapi_extra={
             "parameters": [
                 {

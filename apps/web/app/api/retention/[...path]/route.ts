@@ -30,6 +30,15 @@ const insightHosts = new Set([
   "localhost:3100",
 ]);
 
+function publishedResponse(response: Response, body: unknown) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  // Only forward the API's documented busy signal, not arbitrary upstream headers.
+  if (response.status === 503 && response.headers.get("Retry-After") === "1") {
+    headers.set("Retry-After", "1");
+  }
+  return NextResponse.json(body, { status: response.status, headers });
+}
+
 export async function GET(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const allowed =
@@ -47,12 +56,12 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
   );
   target.search = request.nextUrl.search;
   try {
-    const response = await fetch(target, { cache: "no-store", signal: AbortSignal.timeout(5000) });
-    const body = await response.json();
-    return NextResponse.json(body, {
-      status: response.status,
-      headers: { "Cache-Control": "no-store" },
+    const response = await fetch(target, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
     });
+    return publishedResponse(response, await response.json());
   } catch {
     return NextResponse.json(
       { detail: "Published data is unavailable. Retry after the data service recovers." },
@@ -87,11 +96,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pa
       cache: "no-store",
       signal: AbortSignal.timeout(50_000),
     });
-    const body = await response.json();
-    return NextResponse.json(body, {
-      status: response.status,
-      headers: { "Cache-Control": "no-store" },
-    });
+    return publishedResponse(response, await response.json());
   } catch {
     return NextResponse.json(
       { detail: "Local insight is unavailable. The dashboard remains available." },

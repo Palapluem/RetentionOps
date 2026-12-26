@@ -39,7 +39,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -67,7 +76,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -205,7 +223,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -253,7 +280,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -281,7 +317,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -419,7 +464,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -467,7 +521,7 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Job history unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -493,6 +547,25 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Verification busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
           }
         }
       }
@@ -514,6 +587,25 @@
           },
           "403": {
             "description": "Local UI action required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification busy",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -581,7 +673,16 @@
             }
           },
           "503": {
-            "description": "Publication or history unavailable",
+            "description": "Verification busy or publication unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait. Present only when verification capacity is busy.",
+                "schema": {
+                  "type": "integer",
+                  "const": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
