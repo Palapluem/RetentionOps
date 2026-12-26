@@ -35,39 +35,35 @@ def encoded_features(records: list[Snapshot]) -> list[tuple[str, str, str]]:
     return sorted((r.customer_id, str(r.as_of_date), r.model_dump_json()) for r in records)
 
 
+class _PublicationDigest:
+    """Preserve the original framing while accepting one ordered feature row at a time."""
+
+    def __init__(self):
+        self.digest = hashlib.sha256(b"features\n")
+        self.encoder = json.JSONEncoder(separators=(",", ":"), allow_nan=False)
+
+    def add_row(self, row) -> None:
+        self.digest.update(self.encoder.encode(tuple(row)).encode() + b"\n")
+
+    def finish(self, model_sha256: str, scores: Iterable) -> str:
+        self.digest.update(b"scores\n")
+        for row in scores:
+            self.add_row(row)
+        return canonical_hash(
+            {"model_sha256": model_sha256, "rows_sha256": self.digest.hexdigest()}
+        )
+
+
 def publication_hash(model_sha256: str, features: Iterable, scores: Iterable) -> str:
     """Hash keyed rows in customer/cutoff order, without the circular model version."""
-    digest = hashlib.sha256()
-    for section, rows in (("features", features), ("scores", scores)):
-        digest.update(section.encode() + b"\n")
-        for row in rows:
-            encoded = json.dumps(tuple(row), separators=(",", ":"), allow_nan=False)
-            digest.update(encoded.encode() + b"\n")
-    return canonical_hash({"model_sha256": model_sha256, "rows_sha256": digest.hexdigest()})
-
-
-def _verify_content(conn: sqlite3.Connection, manifest: dict) -> None:
-    identity = manifest["identity"]
-    if "publication_sha256" not in identity:  # Older releases have only aggregate checks.
-        return
-    version = (manifest["model_version"],)
-    features = conn.execute(
-        "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots "
-        "WHERE model_version=? ORDER BY customer_id, as_of_date",
-        version,
-    )
-    scores = conn.execute(
-        "SELECT customer_id, as_of_date, churn_probability FROM predictions "
-        "WHERE model_version=? ORDER BY customer_id, as_of_date",
-        version,
-    )
-    actual = publication_hash(manifest["model_sha256"], features, scores)
-    if actual != identity["publication_sha256"]:
-        raise ValueError("Published content does not match the model identity")
+    digest = _PublicationDigest()
+    for row in features:
+        digest.add_row(row)
+    return digest.finish(model_sha256, scores)
 
 
 def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
-    """Stream through the existing Snapshot contract, keeping only four sets of totals."""
+    """Validate all observations and reconcile the publication digest in the same scan."""
     freeze = date.fromisoformat(manifest["evaluation_freeze"])
     source = manifest["source"]
     cohorts = {
@@ -83,10 +79,17 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
     ):
         raise ValueError("Publication does not follow the temporal split")
 
-    for customer, cutoff, raw in conn.execute(
-        "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots WHERE model_version=?",
-        (manifest["model_version"],),
+    identity = manifest["identity"]
+    digest = _PublicationDigest() if "publication_sha256" in identity else None
+    version = (manifest["model_version"],)
+    for stored in conn.execute(
+        "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots "
+        "WHERE model_version=? ORDER BY customer_id, as_of_date",
+        version,
     ):
+        if digest is not None:
+            digest.add_row(stored)  # Original stored text, never a reserialized Snapshot.
+        customer, cutoff, raw = stored
         cohort = cohorts[cutoff]
         row = Snapshot.model_validate_json(raw, strict=True)
         if row.customer_id != customer or row.as_of_date != cohort.cutoff:
@@ -96,6 +99,15 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         cohort.active_days += row.active_days_30d
         cohort.auto_renew += row.auto_renew
         cohort.last_label = max(cohort.last_label, row.label_available_at)
+
+    if digest is not None:
+        scores = conn.execute(
+            "SELECT customer_id, as_of_date, churn_probability FROM predictions "
+            "WHERE model_version=? ORDER BY customer_id, as_of_date",
+            version,
+        )
+        if digest.finish(manifest["model_sha256"], scores) != identity["publication_sha256"]:
+            raise ValueError("Published content does not match the model identity")
 
     limits = {"train": CUTOFFS[2], "validation": CUTOFFS[3], "test": freeze}
     for name, dates in PARTITIONS.items():
@@ -116,7 +128,6 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         raise ValueError("Feature/source reconciliation failed")
     # Previous model identities recorded the two training months as one partition only.
     counts = {d: {"rows": r.eligible, "churned": r.churned} for d, r in cohorts.items()}
-    identity = manifest["identity"]
     if "cutoff_counts" in identity and counts != identity["cutoff_counts"]:
         raise ValueError("Published cutoff counts do not match the model identity")
     return list(cohorts.values())
@@ -258,7 +269,6 @@ def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
     """Verify the persisted rows before activating a release and on every serving read."""
     _verify_source(manifest)
     selection, metrics = _model_selection(manifest)
-    _verify_content(conn, manifest)
     cohorts = cohort_rows(conn, manifest)
     test = cohorts[-1]
     total, joined, earliest, latest, mean_risk, high_risk = conn.execute(

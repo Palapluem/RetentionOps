@@ -51,23 +51,27 @@ class Snapshot(BaseModel):
 
 
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def canonical_hash(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return result
+
+
+_SOURCE_DECODER = json.JSONDecoder(object_pairs_hook=_unique_fields)
+
+
 def parse_source_object(text: str) -> dict:
     """Reject ambiguous field names, including escaped equivalents in nested objects."""
-
-    def unique_fields(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("Duplicate JSON field")
-        return result
-
-    result = json.loads(text, object_pairs_hook=unique_fields)
+    result = _SOURCE_DECODER.decode(text)
     if not isinstance(result, dict):
         raise ValueError("Expected JSON object")
     return result

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -11,9 +12,13 @@ import re
 import shutil
 import stat
 import tempfile
+from array import array
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from contextlib import closing
 from datetime import date, timedelta
-from itertools import pairwise
+from itertools import groupby, pairwise
+from operator import attrgetter
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -78,40 +83,70 @@ class Event(BaseModel):
         return self
 
 
-def read_event_jsonl(path: Path) -> list[Event]:
-    """Read one strict JSONL event source and report malformed physical lines."""
+def _parse_event(line: str, line_number: int) -> Event:
+    if not line.strip():
+        raise ValueError(f"Blank JSONL row at line {line_number}")
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        # JSON-mode validation parses dates strictly but otherwise keeps the last key.
+        parse_source_object(line)
+        return Event.model_validate_json(line)
+    except ValidationError as exc:
+        issues = "; ".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_url=False)
+        )
+        raise ValueError(f"Invalid event at JSONL line {line_number}: {issues}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"Invalid or duplicate field at JSONL line {line_number}") from exc
+
+
+def _parsed_lines(path: Path, digest=None) -> Iterator[tuple[Event, str]]:
+    try:
+        # Keep original line endings: the digest must cover exactly the bytes parsed.
+        with path.open(encoding="utf-8", newline="") as handle:
+            count = 0
+            for count, line in enumerate(handle, start=1):
+                if digest is not None:
+                    digest.update(line.encode("utf-8"))
+                yield _parse_event(line, count), line
+            if not count:
+                raise ValueError("Empty event source")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"Cannot read UTF-8 event source: {exc}") from exc
-    if not lines:
-        raise ValueError("Empty event source")
-    events = []
-    for line_number, line in enumerate(lines, start=1):
-        if not line.strip():
-            raise ValueError(f"Blank JSONL row at line {line_number}")
-        try:
-            # JSON-mode validation parses dates strictly but otherwise keeps the last key.
-            parse_source_object(line)
-            events.append(Event.model_validate_json(line))
-        except ValidationError as exc:
-            issues = "; ".join(
-                f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
-                for error in exc.errors(include_input=False, include_url=False)
-            )
-            raise ValueError(f"Invalid event at JSONL line {line_number}: {issues}") from exc
-        except (ValueError, RecursionError) as exc:
-            raise ValueError(f"Invalid or duplicate field at JSONL line {line_number}") from exc
-    return events
 
 
-def validate_events(events: list[Event], complete_through: date) -> None:
-    if not events:
-        raise ValueError("Empty event source")
+def _iter_events(path: Path, digest=None) -> Iterator[Event]:
+    for event, _ in _parsed_lines(path, digest):
+        yield event
+
+
+def _regrouped_events(path: Path, digest) -> Iterator[Event]:
+    """Index validated rows in a private, automatically removed scratch file."""
+    offsets = defaultdict(lambda: array("Q"))
+    with tempfile.TemporaryFile() as spool:
+        for event, line in _parsed_lines(path, digest):
+            offsets[event.customer_id].append(spool.tell())
+            # Only the private copy normalizes line terminators; never seek into a
+            # producer-owned file or re-open the source after building the index.
+            spool.write(line.rstrip("\r\n").encode("utf-8") + b"\n")
+        for positions in offsets.values():
+            for position in positions:
+                spool.seek(position)
+                yield Event.model_validate_json(spool.readline())
+
+
+def read_event_jsonl(path: Path) -> list[Event]:
+    """Explicit list interface for consumers that need every row in physical order."""
+    return list(_iter_events(path))
+
+
+def _validate_history(history: list[Event]) -> set[str]:
+    # A generated history usually has no corrections. Avoid allocating a list per event.
+    ids = {e.event_id for e in history}
+    if len(ids) == len(history) and all(e.revision == 1 for e in history):
+        return ids
     versions = defaultdict(list)
-    for event in events:
-        if event.available_at > complete_through:
-            raise ValueError("Event availability exceeds source completeness watermark")
+    for event in history:
         versions[event.event_id].append(event)
     for rows in versions.values():
         rows.sort(key=lambda e: e.revision)
@@ -123,20 +158,95 @@ def validate_events(events: list[Event], complete_through: date) -> None:
             raise ValueError("Logical event identity changed across revisions")
         if any(a.available_at > b.available_at for a, b in pairwise(rows)):
             raise ValueError("Revision availability must be monotonic")
+    return ids
 
 
-def event_quality_report(events: list[Event], complete_through: date) -> dict:
-    """Validate a source and return deterministic reconciliation evidence."""
-    validate_events(events, complete_through)
-    return {
-        "rows": len(events),
-        "logical_events": len({event.event_id for event in events}),
-        "customers": len({event.customer_id for event in events}),
-        "max_available_at": str(max(event.available_at for event in events)),
+class _InterleavedCustomers(Exception):
+    """A customer appears in more than one block; regroup before deriving anything."""
+
+
+def _scan_histories(
+    events: Iterable[Event],
+    complete_through: date,
+    freeze: date | None = None,
+    cutoffs: tuple[date, ...] = CUTOFFS,
+) -> tuple[list[Snapshot], dict]:
+    if freeze is not None:
+        if freeze > complete_through:
+            raise ValueError("Source completeness watermark must cover the evaluation freeze")
+        if max(cutoffs) + timedelta(days=LABEL_HORIZON_DAYS) > freeze:
+            raise ValueError("Immature label horizon or incomplete source coverage")
+    customers: set[str] = set()
+    logical_ids: set[str] = set()
+    records = []
+    rows = 0
+    latest = date.min
+    problem = None
+    for customer, group in groupby(events, key=attrgetter("customer_id")):
+        if customer in customers:
+            raise _InterleavedCustomers
+        customers.add(customer)
+        if problem is not None:
+            continue
+        history = list(group)
+        rows += len(history)
+        latest = max(latest, max(e.available_at for e in history))
+        if latest > complete_through:
+            raise ValueError("Event availability exceeds source completeness watermark")
+        try:
+            ids = _validate_history(history)
+            if not logical_ids.isdisjoint(ids):
+                raise ValueError("Logical event identity changed across customers")
+            logical_ids.update(ids)
+            if freeze is not None:
+                records.extend(_customer_features(customer, history, freeze, cutoffs))
+        except ValueError as exc:
+            # A gap or ambiguous plan may be resolved by a later block of this customer.
+            # Keep reading until we know whether regrouping is necessary.
+            problem = str(exc)
+    if problem is not None:
+        raise ValueError(problem)
+    if not rows:
+        raise ValueError("Empty event source")
+    records.sort(key=attrgetter("customer_id"))  # Stable within the requested cutoff order.
+    return records, {
+        "rows": rows,
+        "logical_events": len(logical_ids),
+        "customers": len(customers),
+        "max_available_at": str(latest),
         "revision_history": "contiguous-from-1",
         "duplicate_event_revisions": 0,
         "watermark_passed": True,
     }
+
+
+def _scan_file(
+    path: Path, complete_through: date, freeze: date | None = None
+) -> tuple[list[Snapshot], dict, str]:
+    """Scan source rows once when grouped. Derive snapshots only when a freeze is given."""
+    digest = hashlib.sha256()
+    try:
+        with closing(_iter_events(path, digest)) as events:
+            records, quality = _scan_histories(events, complete_through, freeze)
+    except _InterleavedCustomers:
+        # Drop the failed scan's frame, IDs and partial observations before regrouping.
+        pass
+    else:
+        return records, quality, digest.hexdigest()
+
+    digest = hashlib.sha256()
+    with closing(_regrouped_events(path, digest)) as ordered:
+        records, quality = _scan_histories(ordered, complete_through, freeze)
+    return records, quality, digest.hexdigest()
+
+
+def event_quality_report(events: list[Event], complete_through: date) -> dict:
+    """Validate a source and return deterministic reconciliation evidence."""
+    return _scan_histories(sorted(events, key=attrgetter("customer_id")), complete_through)[1]
+
+
+def validate_events(events: list[Event], complete_through: date) -> None:
+    event_quality_report(events, complete_through)
 
 
 def _publish_immutable_release(
@@ -158,6 +268,10 @@ def _publish_immutable_release(
         if not artifacts_match or not manifest_matches(release / "manifest.json", manifest):
             raise ValueError(f"Corrupt immutable {release_name} release")
         return
+    if any(
+        sha256_file(staged_release / name) != expected for name, expected in artifact_hashes.items()
+    ):
+        raise ValueError(f"Staged {release_name} changed before publication")
     staged_release.rename(release)
 
 
@@ -172,6 +286,17 @@ def _source_identity(source_id: str, checksum: str, complete_through: date) -> d
         "source_type": "SYNTHETIC",
         "schema_version": "subscription-events-v1",
         "complete_through": str(complete_through),
+    }
+
+
+def _event_manifest(identity: dict, quality: dict) -> dict:
+    return {
+        "source_release_id": f"{identity['source_id']}-{canonical_hash(identity)}",
+        "identity": identity,
+        **identity,
+        "rows": quality["rows"],
+        "quality": quality,
+        "rights": "Synthetic-only local intake; real customer sources are not approved by this contract",
     }
 
 
@@ -197,28 +322,18 @@ def ingest_event_source(
             shutil.copyfile(source_path, staged_source)
         except OSError as exc:
             raise ValueError(f"Cannot stage event source: {exc}") from exc
-        events = read_event_jsonl(staged_source)
-        quality = event_quality_report(events, complete_through)
-        checksum = sha256_file(staged_source)
+        _, quality, checksum = _scan_file(staged_source, complete_through)
         identity = _source_identity(source_id, checksum, complete_through)
-        release_id = f"{source_id}-{canonical_hash(identity)}"
-        manifest = {
-            "source_release_id": release_id,
-            "identity": identity,
-            **identity,
-            "rows": len(events),
-            "quality": quality,
-            "rights": "Synthetic-only local intake; real customer sources are not approved by this contract",
-        }
-        release = event_root / release_id
+        manifest = _event_manifest(identity, quality)
+        release = event_root / manifest["source_release_id"]
         _publish_immutable_release(
             staged_release, release, manifest, {"events.jsonl": checksum}, "event source"
         )
     return manifest
 
 
-def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], dict]:
-    """Load a published event release only after verifying its content and manifest."""
+def _release_input(root: Path, source_release_id: str) -> tuple[Path, dict, date]:
+    """Validate the release identity before processing any observations."""
     release_match = _RELEASE_ID.fullmatch(source_release_id)
     if not release_match:
         raise ValueError("Invalid source release ID")
@@ -227,7 +342,6 @@ def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], 
     source = release / "events.jsonl"
     if not source.is_file() or sha256_file(source) != manifest.get("sha256"):
         raise ValueError("Event source release checksum does not match its manifest")
-    events = read_event_jsonl(source)
     source_id = manifest.get("source_id")
     if (
         manifest.get("source_release_id") != source_release_id
@@ -245,17 +359,23 @@ def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], 
         "identity"
     ):
         raise ValueError("Event source release identity or contract does not match its manifest")
-    quality = event_quality_report(events, complete_through)
-    expected_manifest = {
-        "source_release_id": source_release_id,
-        "identity": identity,
-        **identity,
-        "rows": len(events),
-        "quality": quality,
-        "rights": "Synthetic-only local intake; real customer sources are not approved by this contract",
-    }
+    return source, manifest, complete_through
+
+
+def _verify_scan(manifest: dict, quality: dict, checksum: str) -> None:
+    if checksum != manifest["sha256"]:
+        raise ValueError("Event source checksum changed during replay")
+    expected_manifest = _event_manifest(manifest["identity"], quality)
     if canonical_hash(expected_manifest) != canonical_hash(manifest):
         raise ValueError("Event source release manifest does not match its content and quality")
+
+
+def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], dict]:
+    """Materialize verified rows in file order for the optional cloud writer."""
+    source, manifest, complete_through = _release_input(root, source_release_id)
+    digest = hashlib.sha256()
+    events = list(_iter_events(source, digest))
+    _verify_scan(manifest, event_quality_report(events, complete_through), digest.hexdigest())
     return events, manifest
 
 
@@ -274,93 +394,89 @@ def build_features(
     complete_through: date,
     cutoffs: tuple[date, ...] = CUTOFFS,
 ) -> tuple[list[Snapshot], dict]:
-    validate_events(events, complete_through)
-    if freeze > complete_through:
-        raise ValueError("Source completeness watermark must cover the evaluation freeze")
-    if max(cutoffs) + timedelta(days=LABEL_HORIZON_DAYS) > min(freeze, complete_through):
-        raise ValueError("Immature label horizon or incomplete source coverage")
-    by_customer = defaultdict(list)
-    for event in events:
-        by_customer[event.customer_id].append(event)
-    records, excluded = [], 0
-    for customer, history in sorted(by_customer.items()):
-        outcomes = visible_versions(history, freeze)
-        for cutoff in cutoffs:
-            known = visible_versions(history, cutoff)
-            plans = [
-                e
-                for e in known
-                if (
-                    e.kind == "subscription"
-                    and e.expiry_date == cutoff
-                    and e.occurred_at < cutoff
-                    and not e.deleted
-                )
-            ]
-            if not plans:
-                excluded += 1
-                continue
-            if len(plans) != 1:
-                raise ValueError("Ambiguous subscription opportunity at cutoff")
-            plan = plans[0]
-            activity = [
-                e
-                for e in known
-                if e.kind == "activity"
-                and (max(plan.started_at, cutoff - timedelta(days=30)) <= e.occurred_at < cutoff)
-            ]
-            payments = [
-                e
-                for e in known
-                if e.kind == "payment_failed"
-                and (max(plan.started_at, cutoff - timedelta(days=90)) <= e.occurred_at < cutoff)
-            ]
-            contributing = [plan, *activity, *payments]
-            horizon = cutoff + timedelta(days=30)
-            # Retain the latest availability of revisions that REMOVE a previous renewal
-            # from this opportunity/window, as well as revisions that add a renewal.
-            relevant_ids = {
-                e.event_id
-                for e in history
-                if e.kind == "renewal"
-                and e.available_at <= freeze
-                and e.expiry_date == cutoff
-                and cutoff <= e.occurred_at <= horizon
-            }
-            label_revisions = [e for e in outcomes if e.event_id in relevant_ids]
-            renewals = [
-                e
-                for e in label_revisions
-                if (
-                    e.expiry_date == cutoff and cutoff <= e.occurred_at <= horizon and not e.deleted
-                )
-            ]
-            label_available = max([horizon, *(e.available_at for e in label_revisions)])
-            records.append(
-                Snapshot(
-                    customer_id=customer,
-                    as_of_date=cutoff,
-                    active_days_30d=len({e.occurred_at for e in activity if not e.deleted}),
-                    payment_failures_90d=sum(not e.deleted for e in payments),
-                    tenure_months=max(1, (cutoff - plan.started_at).days // 30),
-                    monthly_fee=plan.monthly_fee,
-                    auto_renew=plan.auto_renew,
-                    feature_max_event_at=max(e.occurred_at for e in contributing),
-                    source_max_available_at=max(e.available_at for e in contributing),
-                    churn_30d=int(not renewals),
-                    label_available_at=label_available,
-                    source_type="SYNTHETIC",
-                )
-            )
+    records, scanned = _scan_histories(
+        sorted(events, key=attrgetter("customer_id")), complete_through, freeze, cutoffs
+    )
+    return records, _feature_quality(records, scanned, freeze, complete_through, cutoffs)
+
+
+def _customer_features(
+    customer: str, history: list[Event], freeze: date, cutoffs: tuple[date, ...]
+) -> Iterator[Snapshot]:
+    # Kind is invariant across revisions. Keep all renewal revisions for label maturity.
+    renewals = [e for e in history if e.kind == "renewal" and e.available_at <= freeze]
+    outcomes = visible_versions(renewals, freeze)
+    for cutoff in cutoffs:
+        known = visible_versions(history, cutoff)
+        plans = [
+            e
+            for e in known
+            if e.kind == "subscription"
+            and e.expiry_date == cutoff
+            and e.occurred_at < cutoff
+            and not e.deleted
+        ]
+        if not plans:
+            continue
+        if len(plans) != 1:
+            raise ValueError("Ambiguous subscription opportunity at cutoff")
+        plan = plans[0]
+        activity_start = max(plan.started_at, cutoff - timedelta(days=30))
+        payment_start = max(plan.started_at, cutoff - timedelta(days=90))
+        activity = [
+            e for e in known if e.kind == "activity" and activity_start <= e.occurred_at < cutoff
+        ]
+        payments = [
+            e
+            for e in known
+            if e.kind == "payment_failed" and payment_start <= e.occurred_at < cutoff
+        ]
+        contributing = [plan, *activity, *payments]
+        horizon = cutoff + timedelta(days=LABEL_HORIZON_DAYS)
+        # Include corrections that removed a previously qualifying renewal.
+        relevant_ids = {
+            e.event_id
+            for e in renewals
+            if e.expiry_date == cutoff and cutoff <= e.occurred_at <= horizon
+        }
+        label_revisions = [e for e in outcomes if e.event_id in relevant_ids]
+        renewed = any(
+            e.expiry_date == cutoff and cutoff <= e.occurred_at <= horizon and not e.deleted
+            for e in label_revisions
+        )
+        yield Snapshot(
+            customer_id=customer,
+            as_of_date=cutoff,
+            active_days_30d=len({e.occurred_at for e in activity if not e.deleted}),
+            payment_failures_90d=sum(not e.deleted for e in payments),
+            tenure_months=max(1, (cutoff - plan.started_at).days // 30),
+            monthly_fee=plan.monthly_fee,
+            auto_renew=plan.auto_renew,
+            feature_max_event_at=max(e.occurred_at for e in contributing),
+            source_max_available_at=max(e.available_at for e in contributing),
+            churn_30d=int(not renewed),
+            label_available_at=max([horizon, *(e.available_at for e in label_revisions)]),
+            source_type="SYNTHETIC",
+        )
+
+
+def _feature_quality(
+    records: list[Snapshot],
+    scanned: dict,
+    freeze: date,
+    complete_through: date,
+    cutoffs: tuple[date, ...],
+) -> dict:
     if not records:
         raise ValueError("No eligible known subscription opportunities")
-    return records, {
-        "input_event_revisions": len(events),
-        "logical_events": len({e.event_id for e in events}),
-        "customers": len(by_customer),
-        "candidate_opportunities": len(by_customer) * len(cutoffs),
+    candidates = scanned["customers"] * len(cutoffs)
+    return {
+        "input_event_revisions": scanned["rows"],
+        "logical_events": scanned["logical_events"],
+        "customers": scanned["customers"],
+        "candidate_opportunities": candidates,
         "eligible_rows": len(records),
-        "excluded_no_known_subscription": excluded,
+        "excluded_no_known_subscription": candidates - len(records),
         "complete_through": str(complete_through),
         "freeze": str(freeze),
         "feature_windows": "[cutoff-lookback, cutoff); available_at <= cutoff",
@@ -368,12 +484,10 @@ def build_features(
     }
 
 
-def generate_events(path: Path, customers: int = 650, seed: int = SEED) -> int:
-    if not 50 <= customers <= 100000:
-        raise ValueError("customers must be between 50 and 100000")
+def _generated_events(customers: int, seed: int) -> Iterator[Event]:
     rng = random.Random(seed)
-    events = []
     for n in range(customers):
+        events = []
         customer = f"SYN-{n:05d}"
         auto = int(rng.random() < 0.65)
         fee = rng.choice([99, 149, 199, 249, 299])
@@ -431,6 +545,14 @@ def generate_events(path: Path, customers: int = 650, seed: int = SEED) -> int:
                         expiry_date=cutoff,
                     )
                 )
+        # Five-digit customer IDs are already in lexical order at the generator's limit.
+        events.sort(key=attrgetter("occurred_at", "event_id"))
+        yield from events
+
+
+def generate_events(path: Path, customers: int = 650, seed: int = SEED) -> int:
+    if not 50 <= customers <= 100000:
+        raise ValueError("customers must be between 50 and 100000")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Stage beside the destination, then atomically link without replacing an owner file.
@@ -438,8 +560,10 @@ def generate_events(path: Path, customers: int = 650, seed: int = SEED) -> int:
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".events-staging-") as staging:
         staged = Path(staging) / "events.jsonl"
         with staged.open("w", encoding="utf-8") as handle:
-            for event in sorted(events, key=lambda e: (e.customer_id, e.occurred_at, e.event_id)):
+            count = 0
+            for event in _generated_events(customers, seed):
                 handle.write(event.model_dump_json() + "\n")
+                count += 1
         try:
             os.link(staged, path, follow_symlinks=False)
         except FileExistsError:
@@ -458,7 +582,7 @@ def generate_events(path: Path, customers: int = 650, seed: int = SEED) -> int:
                         ) from None
                     if not existing_chunk:
                         break
-    return len(events)
+    return count
 
 
 def prepare_event_dataset(root: Path, customers: int, seed: int, freeze: date):
@@ -480,9 +604,10 @@ def prepare_features_from_release(root: Path, source_release_id: str, freeze: da
     """Derive and atomically publish features from a previously ingested event release."""
     from .data import Snapshot, ingest_snapshots
 
-    events, event_manifest = load_event_source(root, source_release_id)
-    complete_through = date.fromisoformat(event_manifest["complete_through"])
-    snapshots, quality = build_features(events, freeze, complete_through)
+    source, event_manifest, complete_through = _release_input(root, source_release_id)
+    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze)
+    _verify_scan(event_manifest, scanned, checksum)
+    quality = _feature_quality(snapshots, scanned, freeze, complete_through, CUTOFFS)
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)

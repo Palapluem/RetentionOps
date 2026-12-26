@@ -197,6 +197,10 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+To measure a larger synthetic run without changing your current publication, use
+`python scripts/measure_scale.py --customers 2000`. The [scale probe](docs/TESTING.md#local-scale-probe)
+reports CLI time, peak memory and verified API read timings. See [results and limits](docs/evidence/ROP-027_2026-12-26.md).
+
 Browser tests launch the built web app and API on ports 3100 and 8100 with a fresh temporary
 synthetic fixture. The default suite disables inference. With the same setup and the local
 model running, use `npm run test:ai:local` from `apps/web` to test the real browser → API →
