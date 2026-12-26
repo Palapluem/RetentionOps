@@ -112,6 +112,24 @@ process. A generation, validation or evaluation error aborts the run instead of 
 seed. The report compares the challenger with v3 and LR; the separate historical measurement
 is recorded in [the evidence](evidence/ROP-031_2026-12-26.md).
 
+## Activity window study (events only)
+
+Run from the repository root with the locked training environment active:
+
+```bash
+python -m pytest -W error -q tests/test_activity_study.py tests/test_ensemble_study.py
+python -m scripts.compare_activity
+python -m scripts.compare_activity --full --details
+```
+
+The smoke fixture uses seed 98 and returns `meets_review_gate: null`. `--full` runs
+all 120 paired trials and reports the decision against both references. `--details` adds
+per-seed source and score digests, counts and metrics. To check replay, redirect two full
+detailed runs to separate files outside the checkout and use `cmp` on the same platform.
+The script creates temporary synthetic event files, not serving databases or model files.
+An exception stops the experiment. A failed comparison returns `false` and must not be
+rerun selectively. See [the results and limitations](evidence/ROP-032_2026-12-26.md).
+
 ## Source attempt and retry drill
 
 Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.

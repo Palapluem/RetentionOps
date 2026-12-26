@@ -31,14 +31,16 @@ SMOKE = (("events", 150, [342]), ("snapshots", 100, [2]))
 WEIGHTS = (3, 1)
 
 
-def fit_vote(train: list[Snapshot], seed: int) -> VotingClassifier:
+def make_vote(seed: int) -> VotingClassifier:
     lr = make_pipeline(StandardScaler(), LogisticRegression(C=1, max_iter=500, random_state=seed))
     tree = HistGradientBoostingClassifier(
         **HISTOGRAM_GRID[0], loss="log_loss", early_stopping=False, random_state=seed
     )
-    return VotingClassifier(
-        [("lr", lr), ("tree", tree)], voting="soft", weights=WEIGHTS, n_jobs=1
-    ).fit(*matrix(train))
+    return VotingClassifier([("lr", lr), ("tree", tree)], voting="soft", weights=WEIGHTS, n_jobs=1)
+
+
+def fit_vote(train: list[Snapshot], seed: int) -> VotingClassifier:
+    return make_vote(seed).fit(*matrix(train))
 
 
 def choose(lr_ap: float, vote_ap: float) -> str:
