@@ -110,3 +110,15 @@ Only v3 uses August to select a model. Report September performance on fresh pai
 at fixed capacities. See [issue #57](https://github.com/Palapluem/RetentionOps/issues/57)
 for the thresholds. Passing warrants an integration review, not a change to the trainer,
 feature contract, score publication or review queue. Snapshot inputs lack daily history.
+
+[ROP-033](evidence/ROP-033_2026-12-26.md) blocks that integration. The offline
+`active_day_share_90d_v1` calculation records exposed days, active days, latest input
+availability and how many logical inputs were revised. A known revision moving a previously
+eligible date out of the window still counts as evidence. This is a study identifier, not a
+new persisted feature or model version.
+
+The stress test fits each policy once per seed and changes only September evidence and
+outcomes. Both masked scenarios must produce identical score vectors. The signed calibration
+gap is mean predicted probability minus observed prevalence; it does not assess individual
+calibration bins. Compare models **within** a scenario. The disengagement scenario changes
+prevalence, so its absolute AP cannot establish improvement over the control.

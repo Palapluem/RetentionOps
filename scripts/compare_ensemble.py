@@ -31,8 +31,12 @@ SMOKE = (("events", 150, [342]), ("snapshots", 100, [2]))
 WEIGHTS = (3, 1)
 
 
+def make_lr(seed: int):
+    return make_pipeline(StandardScaler(), LogisticRegression(C=1, max_iter=500, random_state=seed))
+
+
 def make_vote(seed: int) -> VotingClassifier:
-    lr = make_pipeline(StandardScaler(), LogisticRegression(C=1, max_iter=500, random_state=seed))
+    lr = make_lr(seed)
     tree = HistGradientBoostingClassifier(
         **HISTOGRAM_GRID[0], loss="log_loss", early_stopping=False, random_state=seed
     )
