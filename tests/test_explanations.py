@@ -14,7 +14,7 @@ from retentionops.api import create_app
 from retentionops.data import FEATURES, generate_snapshots, read_snapshots
 from retentionops.explain import explain_scores, probability_shap
 from retentionops.pipeline import run_pipeline
-from retentionops.recovery import restore_release
+from retentionops.recovery import list_releases, restore_release
 from retentionops.training import matrix, temporal_split, train_selected
 
 
@@ -121,6 +121,29 @@ def test_bad_attribution_blocks_read_and_restore(publication, defect):
     with pytest.raises(ValueError, match="invalid_publication"):
         restore_release(root, version, other)
     assert client.get("/ready").json()["model_version"] == other
+
+
+def test_missing_explanation_table_marks_release_invalid_without_breaking_inventory(publication):
+    root, original = publication
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute("DROP TABLE score_explanations")
+    assert TestClient(create_app(root)).get("/ready").status_code == 503
+    assert list_releases(root)["releases"] == [
+        {"model_version": original["model_version"], "state": "invalid_publication"}
+    ]
+
+
+def test_explanation_insert_cannot_silently_detach_the_persisted_manifest(publication):
+    root, original = publication
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute("""CREATE TRIGGER detach_identity AFTER INSERT ON score_explanations
+                      BEGIN UPDATE releases SET manifest='{}' WHERE model_version=NEW.model_version; END""")
+    with pytest.raises(sqlite3.IntegrityError, match="manifest"):
+        run_pipeline(root, customers=100, seed=2)
+    assert (
+        TestClient(create_app(root)).get("/ready").json()["model_version"]
+        == original["model_version"]
+    )
 
 
 def test_silent_loss_of_explanations_rolls_back_activation(publication):

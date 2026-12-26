@@ -22,6 +22,13 @@ def verify_attributions(conn, manifest: dict, expected: int) -> dict[str, float]
     config = manifest["identity"]["config"]
     if "explanation" not in config:
         return None  # Do not query or migrate old databases on a read.
+    if (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='score_explanations'"
+        ).fetchone()
+        is None
+    ):
+        raise ValueError("Missing explanation table for this release")
     evidence = config["explanation"]
     base = evidence["base_probability"]
     if (

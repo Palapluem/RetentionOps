@@ -130,7 +130,14 @@ def publish(
                     "INSERT INTO feature_snapshots VALUES (?, ?, ?, ?)",
                     [(version, *row) for row in encoded_snapshots],
                 )
-        # Include read-side reconciliation in the same rollback boundary as activation.
+        # A trigger on any inserted row can change the manifest after its initial write.
+        if (
+            conn.execute(
+                "SELECT 1 FROM releases WHERE model_version=? AND manifest=?", (version, encoded)
+            ).fetchone()
+            is None
+        ):
+            raise sqlite3.IntegrityError("Persisted release manifest changed before activation")
         release = verified_publication(conn, manifest)
         activate(conn, release, run_id)
 
@@ -142,6 +149,7 @@ def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None)
     if release.status.publication_sha256 is None:
         raise ValueError("Rebuild a legacy publication before activation")
     version = release.status.model_version
+    verified_changes = conn.total_changes
     pointer = conn.execute(
         "INSERT INTO active_release VALUES (1, ?) "
         "ON CONFLICT(slot) DO UPDATE SET model_version=excluded.model_version",
@@ -185,6 +193,10 @@ def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None)
         is None
     ):
         raise sqlite3.IntegrityError("Active release changed during activation")
+    # SQLite total_changes includes trigger writes. After verification, only the pointer
+    # and optional completion can change. Do not commit a silently altered publication.
+    if conn.total_changes - verified_changes != 1 + int(run_id is not None):
+        raise sqlite3.IntegrityError("Unexpected writes after publication verification")
 
 
 @contextmanager

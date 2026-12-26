@@ -41,7 +41,7 @@ def test_restore_committed_between_workspace_reads_appears_only_on_next_request(
 
 
 @pytest.mark.parametrize("operation", ["publish", "restore"])
-@pytest.mark.parametrize("damage", ["pointer", "completion"])
+@pytest.mark.parametrize("damage", ["pointer", "completion", "explanations"])
 def test_success_must_survive_the_final_writer_statement(publication, operation, damage):
     root, first = publication
     original = first["model_version"]
@@ -49,11 +49,11 @@ def test_success_must_survive_the_final_writer_statement(publication, operation,
     client = TestClient(create_app(root))
     before = client.get("/api/v1/risk").json()
     db = root / "artifacts/serving.sqlite"
-    action = (
-        "DELETE FROM active_release WHERE slot=1;"
-        if damage == "pointer"
-        else "UPDATE pipeline_runs SET output_rows=0 WHERE run_id=NEW.run_id;"
-    )
+    action = {
+        "pointer": "DELETE FROM active_release WHERE slot=1;",
+        "completion": "UPDATE pipeline_runs SET output_rows=0 WHERE run_id=NEW.run_id;",
+        "explanations": "DELETE FROM score_explanations WHERE model_version=NEW.model_version;",
+    }[damage]
     with sqlite3.connect(db) as conn:
         conn.execute(f"""CREATE TRIGGER damage_completion AFTER UPDATE OF state ON pipeline_runs
                          WHEN NEW.state='succeeded' BEGIN {action} END""")
