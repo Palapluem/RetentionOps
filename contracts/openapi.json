@@ -899,6 +899,16 @@
             "type": "object",
             "title": "Features"
           },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "feature_max_event_at": {
             "type": "string",
             "format": "date",
@@ -923,6 +933,7 @@
           "churn_probability",
           "risk_band",
           "features",
+          "explanation",
           "feature_max_event_at",
           "source_max_available_at",
           "source_release_id"
@@ -1600,6 +1611,20 @@
               }
             ]
           },
+          "mean_abs_shap": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Abs Shap"
+          },
           "features": {
             "items": {
               "type": "string"
@@ -1653,6 +1678,7 @@
           "source_complete_through",
           "quality",
           "activity",
+          "mean_abs_shap",
           "features",
           "limitations",
           "runs",
@@ -2045,6 +2071,41 @@
           "error_type"
         ],
         "title": "RunInfo"
+      },
+      "ScoreExplanation": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "interventional-probability-shap-v1",
+            "title": "Method"
+          },
+          "base_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Base Probability"
+          },
+          "background_rows": {
+            "type": "integer",
+            "title": "Background Rows"
+          },
+          "contributions": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Contributions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "base_probability",
+          "background_rows",
+          "contributions"
+        ],
+        "title": "ScoreExplanation"
       },
       "SourceTruth": {
         "properties": {

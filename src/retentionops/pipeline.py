@@ -22,6 +22,7 @@ from .data import (
     ingest_snapshots,
     sha256_file,
 )
+from .explain import explain_scores
 from .integrity import (
     CURRENT_PROTOCOL,
     MODEL_PREFIXES,
@@ -104,7 +105,9 @@ def fit_and_publish(
             "polars",
         )
     }
+    explanation, explanation_rows = explain_scores(model, records, test, probabilities)
     config = {
+        "explanation": explanation,
         "seed": seed,
         "protocol": CURRENT_PROTOCOL,
         "selection_metric": selection["metric"],
@@ -190,5 +193,5 @@ def fit_and_publish(
             (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
             staged.rename(release)
     scores = [(version, *row) for row in predictions]
-    publish(root, manifest, scores, snapshots=records, run_id=run_id)
+    publish(root, manifest, scores, snapshots=records, run_id=run_id, explanations=explanation_rows)
     return manifest

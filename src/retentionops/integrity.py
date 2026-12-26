@@ -10,6 +10,7 @@ from datetime import date
 from itertools import islice
 from typing import Literal
 
+from .attribution import verify_attributions
 from .data import CUTOFFS, FEATURES, LABEL_HORIZON_DAYS, Snapshot, canonical_hash
 
 MODEL_PATTERN = r"^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
@@ -281,6 +282,7 @@ class ReleaseFacts:
     mean_predicted_risk: float
     high_risk_customers: int
     review_curve: list[ReviewPoint]
+    mean_abs_shap: dict[str, float] | None
 
 
 def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
@@ -308,4 +310,5 @@ def verify_release(conn: sqlite3.Connection, manifest: dict) -> ReleaseFacts:
         mean_predicted_risk=mean_risk,
         high_risk_customers=high_risk,
         review_curve=review_curve(conn, manifest, metrics, test.churned),
+        mean_abs_shap=verify_attributions(conn, manifest, total),
     )

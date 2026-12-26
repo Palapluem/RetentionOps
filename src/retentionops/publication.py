@@ -148,6 +148,7 @@ class ModelStatus(Contract):
     source_complete_through: date | None
     quality: dict[str, int | str]
     activity: ActivitySummary | None
+    mean_abs_shap: dict[str, float] | None
     features: list[str]
     limitations: list[str]
     runs: list[RunInfo]
@@ -168,7 +169,7 @@ def verified_publication(
     facts = verify_release(conn, manifest)
     cohorts = _cohorts(manifest, facts)
     summary = _overview(manifest, facts)
-    status = _model_status(manifest, facts.selection, history)
+    status = _model_status(manifest, facts, history)
     return Publication(
         overview=summary,
         cohorts=cohorts,
@@ -222,7 +223,8 @@ def _cohorts(manifest, facts: ReleaseFacts):
     )
 
 
-def _model_status(manifest, selection, history: JobPage | None):
+def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
+    selection = facts.selection
     events = manifest["source"].get("events", {})
     candidate = selection.get("selected_candidate", "logistic_regression")
     selected_result = next(
@@ -243,6 +245,7 @@ def _model_status(manifest, selection, history: JobPage | None):
     return ModelStatus(
         model_version=manifest["model_version"],
         activity=activity,
+        mean_abs_shap=facts.mean_abs_shap,
         model_family=selection.get("selected_model_family", "logistic_regression"),
         selected_candidate=candidate,
         selection_metric=selection.get("metric"),
