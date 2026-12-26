@@ -106,6 +106,22 @@ no new event release and does not alter the serving publication. This path does 
 to GCS or BigQuery. The separate cloud adapter is optional and not verified against a real
 GCP account; see [cloud ingestion](CLOUD_INGESTION.md).
 
+### Check activity before training
+
+After intake, use the original [pre-transfer receipt](../README.md#receive-and-replay-a-source-in-separate-stages)
+with the same freeze as replay:
+
+```bash
+retentionops check-activity --root "$ROOT" --source-release "$RELEASE" \
+  --activity-receipt "$RECEIPT" --as-of 2026-11-03
+```
+
+Exit 0 prints a `matched` JSON report. `checked_rows` counts eligible customer × cutoff
+pairs across all four cohorts, not scores or raw events. Exit 1 means verification failed;
+check the source release, freeze and producer receipt. Missing required flags exit 2.
+No check records a job, writes a feature release or changes the active model. A match is
+not saved approval: pass the receipt to `run-events` so it rechecks the actual inputs.
+
 ### Optional cloud publication (requires owner-approved resources)
 
 `retentionops publish-gcp` explicitly copies one locally validated synthetic source release to

@@ -167,11 +167,19 @@ cp "$demo/export.jsonl" "$demo/delivery.jsonl"
 retentionops ingest-events --root "$demo" --input "$demo/delivery.jsonl" \
   --source-id demo-feed --complete-through 2026-11-03 > "$demo/intake.json"
 release=$(python -c 'import json,sys; print(json.load(sys.stdin)["source_release_id"])' < "$demo/intake.json")
+retentionops check-activity --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
+```
+
+Stop here for a read-only check of the ingested source. After `delivery: matched`, run the
+following command only if you want to train and publish:
+
+```bash
 retentionops run-events --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
 ```
 
 Set `RETENTIONOPS_ROOT="$demo"` when starting the API to inspect this separate run. The CLI
-uses `--root`, not that environment variable. Without a receipt, delivery is `not_checked`.
+uses `--root`, not that environment variable. A `run-events` replay without a receipt reports
+`not_checked`, even if an [earlier check](docs/OPERATIONS.md#check-activity-before-training) succeeded.
 Do not create a replacement receipt from a damaged delivery to make the check pass.
 
 Intake validates the staged bytes and atomically publishes a content-addressed release under

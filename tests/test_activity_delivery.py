@@ -1,5 +1,6 @@
 """Delivery receipts, event-time boundaries, profile lineage and the offline trial."""
 
+import json
 import sys
 from datetime import timedelta
 
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from retentionops import cli, pipeline
 from retentionops.activity import SCHEMA, ActivityDeliveryMismatch, summary
 from retentionops.api import create_app
-from retentionops.data import CUTOFFS, DEFAULT_AS_OF, FEATURES, sha256_file
+from retentionops.data import CUTOFFS, DEFAULT_AS_OF, FEATURES, canonical_hash, sha256_file
 from retentionops.events import (
     Event,
     build_features,
@@ -101,6 +102,68 @@ def test_short_exposure_censored_inactivity_and_report_denominator():
     ) == (3, 2, 1, 1)
 
 
+def test_check_activity_requires_both_inputs_and_never_publishes(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "export.jsonl"
+    root = tmp_path / "consumer"
+    generate_events(source, 50, 98)
+    receipt = tmp_path / "receipt.json"
+    original = producer_receipt(source, "delivery", DEFAULT_AS_OF, DEFAULT_AS_OF)
+    receipt.write_text(json.dumps(original))
+    release = ingest_event_source(source, root, "delivery", DEFAULT_AS_OF)["source_release_id"]
+    base = ["retentionops", "check-activity", "--root", str(root)]
+    target = ["--source-release", release]
+    proof = ["--activity-receipt", str(receipt)]
+    monkeypatch.setattr(pipeline, "train_selected", lambda *_: pytest.fail("Read-only check"))
+
+    def inventory():
+        return {
+            p.relative_to(root): sha256_file(p) if p.is_file() else None for p in root.rglob("*")
+        }
+
+    before = inventory()
+    for partial in (target, proof):
+        monkeypatch.setattr(sys, "argv", base + partial)
+        with pytest.raises(SystemExit) as error:
+            cli.main()
+        assert error.value.code == 2
+        assert "requires --source-release and --activity-receipt" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", base + target + proof)
+    cli.main()
+    output = capsys.readouterr().out
+    assert "SYN-" not in output
+    report = json.loads(output)
+    assert report["delivery"] == "matched" and report["source_release_id"] == release
+    assert report["receipt_sha256"] == canonical_hash(original)
+    assert report["checked_rows"] == original["rows"] == 200
+    assert report["freeze"] == report["complete_through"] == str(DEFAULT_AS_OF)
+    assert inventory() == before
+
+    for invalid, message in [
+        (None, "producer activity receipt"),
+        ('{"rows":1,"rows":1}', "Invalid producer activity receipt"),
+        (" " * 4097, "4096 bytes"),
+        (json.dumps({**original, "rows": 199}), "Activity receipt mismatch"),
+    ]:
+        if invalid is None:
+            receipt.unlink()
+        else:
+            receipt.write_text(invalid)
+        with pytest.raises(SystemExit) as error:
+            cli.main()
+        captured = capsys.readouterr()
+        assert error.value.code == 1 and not captured.out
+        assert message in captured.err and "SYN-" not in captured.err
+        assert inventory() == before
+    receipt.write_text(json.dumps(original))
+    events = root / "data/events" / release / "events.jsonl"
+    events.write_bytes(events.read_bytes() + b"\n")
+    damaged = inventory()
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1 and "checksum" in capsys.readouterr().err
+    assert inventory() == damaged
+
+
 def test_receipt_survives_regrouping_but_rejects_equal_count_day_swap_before_fit(
     tmp_path, monkeypatch, capsys
 ):
@@ -158,6 +221,28 @@ def test_receipt_survives_regrouping_but_rejects_equal_count_day_swap_before_fit
     missing = intake([e for e in before if e is not old])
     monkeypatch.setattr(pipeline, "train_selected", lambda *_: pytest.fail("Must stop before fit"))
     for bad in (swapped, missing):
+        db = tmp_path / "artifacts/serving.sqlite"
+        before_check = sha256_file(db)
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "retentionops",
+                "check-activity",
+                "--root",
+                str(tmp_path),
+                "--source-release",
+                bad,
+                "--activity-receipt",
+                str(expected),
+            ],
+        )
+        with pytest.raises(SystemExit) as error:
+            cli.main()
+        captured = capsys.readouterr()
+        assert error.value.code == 1 and not captured.out
+        assert "Activity receipt mismatch" in captured.err
+        assert sha256_file(db) == before_check
         with pytest.raises(ActivityDeliveryMismatch):
             pipeline.run_event_source_pipeline(tmp_path, bad, activity_receipt=expected)
     status = client.get("/api/v1/system-status").json()

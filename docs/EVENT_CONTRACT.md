@@ -83,6 +83,11 @@ implementation and schema. An existing damaged artifact is rejected, never overw
 `activity-receipt` reads a **separate pre-transfer** synthetic export. Its JSON binds source
 ID, type, schema, completeness date, freeze, row count and a digest over sorted eligible
 keys, capped exposure and a 90-bit active-day mask per key. It contains no per-customer rows.
+`check-activity --source-release ID --activity-receipt PATH` verifies the ingested release
+and prints aggregate delivery evidence only. It uses the same scan as replay but stops
+before staging features, training, logging a job or publishing. It does not certify labels,
+model eligibility or the integrity of an existing feature or score release.
+
 `run-events --activity-receipt PATH` compares that receipt (at most 4096 bytes, unique JSON
 fields) to the replay before training. A missing file supplied by argument, malformed receipt
 or mismatch fails the attempt. A mismatch records `ActivityDeliveryMismatch`; recover the

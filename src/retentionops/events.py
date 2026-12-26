@@ -20,7 +20,7 @@ from datetime import date, timedelta
 from itertools import groupby, pairwise
 from operator import attrgetter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -624,12 +624,26 @@ def producer_receipt(path: Path, source_id: str, complete_through: date, freeze:
     return activity.receipt(profiles, source_id, complete_through, freeze)
 
 
-def prepare_features_from_release(
-    root: Path, source_release_id: str, freeze: date, *, activity_receipt: Path | None = None
-):
-    """Derive and atomically publish features from a previously ingested event release."""
-    from .data import Snapshot, ingest_snapshots
+class _ReplayInputs(NamedTuple):
+    manifest: dict
+    snapshots: list[Snapshot]
+    profiles: list[activity.Activity]
+    quality: dict
+    activity_summary: dict
 
+
+def _read_replay(
+    root: Path, source_release_id: str, freeze: date, activity_receipt: Path | None
+) -> _ReplayInputs:
+    """Reconcile immutable inputs for both inspection and publication, without writing a release."""
+    supplied = None
+    if activity_receipt is not None:
+        if not activity_receipt.is_file() or activity_receipt.stat().st_size > 4096:
+            raise ValueError("Expected a producer activity receipt of at most 4096 bytes")
+        try:
+            supplied = read_manifest(activity_receipt)
+        except ValueError as exc:
+            raise ValueError("Invalid producer activity receipt manifest") from exc
     source, event_manifest, complete_through = _release_input(root, source_release_id)
     profiles = []
     snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles)
@@ -643,12 +657,38 @@ def prepare_features_from_release(
     ):
         raise ValueError("Activity profiles do not match snapshot keys and counts")
     expected = activity.receipt(profiles, event_manifest["source_id"], complete_through, freeze)
-    supplied = None
-    if activity_receipt is not None:
-        if not activity_receipt.is_file() or activity_receipt.stat().st_size > 4096:
-            raise ValueError("Expected a producer activity receipt of at most 4096 bytes")
-        supplied = read_manifest(activity_receipt)
     activity_summary = activity.summary(profiles, expected, supplied)
+    return _ReplayInputs(event_manifest, snapshots, profiles, quality, activity_summary)
+
+
+def check_activity_delivery(
+    root: Path, source_release_id: str, freeze: date, activity_receipt: Path
+) -> dict:
+    """Compare a producer receipt without recording a run or publishing artifacts."""
+    if activity_receipt is None:
+        raise ValueError("Activity verification requires a producer receipt")
+    inputs = _read_replay(root, source_release_id, freeze, activity_receipt)
+    return {
+        "source_release_id": source_release_id,
+        "source_type": inputs.manifest["source_type"],
+        "complete_through": inputs.manifest["complete_through"],
+        "freeze": str(freeze),
+        "checked_rows": len(inputs.profiles),
+        "schema_version": inputs.activity_summary["schema_version"],
+        "delivery": inputs.activity_summary["delivery"],
+        "receipt_sha256": inputs.activity_summary["receipt_sha256"],
+    }
+
+
+def prepare_features_from_release(
+    root: Path, source_release_id: str, freeze: date, *, activity_receipt: Path | None = None
+):
+    """Derive and atomically publish features from a previously ingested event release."""
+    from .data import ingest_snapshots
+
+    event_manifest, snapshots, profiles, quality, activity_summary = _read_replay(
+        root, source_release_id, freeze, activity_receipt
+    )
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
