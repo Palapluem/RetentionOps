@@ -67,6 +67,39 @@ subscription opportunities and incomplete label horizons fail closed. Missing kn
 subscription opportunities are explicitly excluded and counted. Corrections form a new
 immutable source release. Single local writer per root remains the operating constraint.
 
+## Activity evidence (`activity-windows-v1`)
+
+`activity.parquet` has one row per eligible customer × cutoff, alongside `features.parquet`.
+It is not a replacement for the five model columns. Each window counts unique active dates
+in `[max(plan start, cutoff − N days), cutoff)` for N = 7, 30, 90. Divide by exposed
+calendar days, not by the number of observed events. `exposed_days` caps at 90. Inactivity
+counts complete days since the last active day (yesterday = 0) or the exposed days if none.
+`recent_change` is the last seven-day share minus the preceding up-to-23-day share. It is
+null with no preceding exposure. `latest_available` and `revised_inputs` include the plan
+and known activity revisions that moved a once-eligible date out of range. Labels, receipt
+bits and renewal evidence are absent. The feature identity includes the artifact hash,
+implementation and schema. An existing damaged artifact is rejected, never overwritten.
+
+`activity-receipt` reads a **separate pre-transfer** synthetic export. Its JSON binds source
+ID, type, schema, completeness date, freeze, row count and a digest over sorted eligible
+keys, capped exposure and a 90-bit active-day mask per key. It contains no per-customer rows.
+`run-events --activity-receipt PATH` compares that receipt (at most 4096 bytes, unique JSON
+fields) to the replay before training. A missing file supplied by argument, malformed receipt
+or mismatch fails the attempt. A mismatch records `ActivityDeliveryMismatch`; recover the
+original export and receipt, ingest corrected bytes as a new release and retry explicitly.
+Omitting the option, including on the quick demo, records `not_checked`, never `matched`.
+
+A match checks the same dates, not transport authenticity, extra events on the same day,
+telemetry never observed upstream or delivery of payments and renewals. Both sides use the
+same derivation. The receipt is evidence at replay, **not** a feature or proof that the
+check was available at prediction time. It cannot turn silence into a causal diagnosis.
+
+`model-status.activity` covers the scored cutoff. Among plans exposed for at least 30 days,
+`silent_30d` counts zero active days and `sharp_decline` counts a fall of at least 30
+percentage points. Snapshot and pre-evidence releases return null. The activity summary is
+bound to the model via the source manifest, so checking a receipt changes the identity even
+when all feature rows and predictions match.
+
 ## Analyst-serving contract
 
 Default risk view is the active model's scored historical test cohort. Support bounded
@@ -89,6 +122,13 @@ With or without a percentage, a queue version different from the active one retu
 contrast, customer detail can explicitly read a previously displayed verified release.
 Neither subscriber response includes the row's label. This synthetic display is not a
 privacy guarantee for small groups or an approved interface for real subscriber data.
+
+`overview.fee_exposure` uses these same 20 prefixes before filtering. It contains only
+`top_pct`, `reviewed`, the sum of fees, the sum of fee × probability, and the sum of
+probabilities. No label enters those sums. See [scenario math](ANALYST_UX.md#campaign-simulator).
+`model-status.mean_abs_shap` and `customer.explanation` are null for older releases. For
+new releases the [five contributions](ML_EVALUATION.md#explaining-a-published-score) must
+reconcile on read, publication and restore. They do not enter the AI request.
 
 The Next.js product has System, Overview, Risk explorer, Cohorts, and Data & model views. Errors,
 loading, empty results and stale historical cutoffs are explicit. UI feature values describe

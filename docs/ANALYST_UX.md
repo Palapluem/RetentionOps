@@ -60,6 +60,32 @@ analytics or hosted inference service is required.
   verified ranking can continue to read **that version** after a switch. See the
   [operator procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
 
+## Campaign simulator
+
+In **Overview**, choose a ranked contact group from 5% through 100%. Arrow keys change
+one step. Expand the table to compare all groups without reading a chart. The link uses the
+same ranked prefix and version as System. It does not place an order or send messages.
+
+For one month in simulated units, let `p` be a churn probability and `f` a monthly fee.
+The assumptions are constant across subscribers: prevention share `r` among those who
+would otherwise churn, gross margin `m`, contact cost `c` and fixed cost `F`.
+
+- Exposure = `Σ(p × f)`, not `mean(p) × Σf`. Expected retained count = `r × Σp`.
+- Spend = `F + c × contacts`. Every contact incurs cost. Retained margin = `r × m × exposure`.
+- Net = retained margin − spend. ROI = net / spend, undefined at zero spend.
+- Break-even prevention share = spend / (margin × exposure). Zero spend needs no prevention.
+  Positive spend with zero available margin or a required share above 100% is unreachable.
+
+Inputs allow up to two decimals: 0–100% for rates, 0–10,000 per contact and 0–1,000,000
+fixed. Invalid inputs hide results. Calculations use unrounded values. Changes stay in the
+browser, not in the URL, model, published rows or AI payload. These are assumptions, not
+estimated treatment effects. Holdout churn counts are never substituted for uplift.
+
+**Data & model** shows average absolute SHAP in percentage points. **Risk explorer**
+shows signed changes from the training reference for one subscriber. Compare the values
+with the observed inputs below them. Neither view establishes what would happen if a
+customer changed that feature. Missing historical explanations are not reconstructed.
+
 ## Evidence and exceptions
 
 System uses its own read so it can show a failed first attempt without any active model.
