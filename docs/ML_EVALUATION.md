@@ -94,3 +94,19 @@ normal winner and references. No extra tree receives an individual test score.
 The comparison uses temporary synthetic roots only. It cannot publish a winner. Do not use
 the observed September scores to change weights, retry particular seeds, pick a capacity or
 promote the strongest-looking reference. A future proposal requires fresh evaluation data.
+
+## Offline event history comparison
+
+[ROP-032](evidence/ROP-032_2026-12-26.md) asks whether a longer activity history helps
+without adding a model. For each eligible customer and cutoff, resolve revisions available
+by that cutoff. Count distinct non-deleted activity dates in `[max(plan start, cutoff − 90 days),
+cutoff)` and divide by the number of calendar days in that interval, including inactive days.
+Replace the 30-day count in a separate numeric matrix only. This ratio is not a value for
+`Snapshot.active_days_30d`. The other four fields and labels come from the existing event path.
+
+LR90 is the sole challenger. Compare it with unchanged v3 and the same LR on the 30-day
+count. The 3:1 probability votes on each matrix are diagnostics, not candidates for selection.
+Only v3 uses August to select a model. Report September performance on fresh paired seeds
+at fixed capacities. See [issue #57](https://github.com/Palapluem/RetentionOps/issues/57)
+for the thresholds. Passing warrants an integration review, not a change to the trainer,
+feature contract, score publication or review queue. Snapshot inputs lack daily history.
