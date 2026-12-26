@@ -37,6 +37,13 @@ If you also installed the optional SDKs, pass `requirements-cloud.lock` after `r
 The check compares the complete set of installed distribution names and versions. It rejects
 unlisted packages, including unrelated development tools. Use separate environments rather
 than removing packages from a shared interpreter. It does not verify installed file contents.
+Start from a fresh environment when changing trainers. Installing a smaller lock into an
+old venv does not remove obsolete packages. To reproduce the CI third-party audit, install
+`-r requirements.lock -r requirements-cloud.lock` together with `--require-hashes` in a
+separate clean venv. Run `python -m pip check`, verify both locks with the inventory script
+(without `--project`), then run `python -m pip_audit --local --strict` before installing the
+unpublished project. Do not exempt an advisory to get a passing result.
+
 Keep all hash checks, `pip check` and strict vulnerability audits. Passing the serving checks
 does not clear the training or cloud audits.
 

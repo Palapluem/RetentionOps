@@ -2,15 +2,15 @@
 
 ## Status
 
-Experimental local engineering artifact. This card describes the deterministic synthetic
-run in [ML evidence for 4 November 2026](evidence/ML_LIGHTGBM_2026-11-04.md), not a model
-approved for customer decisions.
+Experimental local engineering artifact. This card describes the [ROP-030 candidate](evidence/ROP-030_2026-12-26.md),
+not a model approved for customer decisions. The [earlier experiment](evidence/ML_LIGHTGBM_2026-11-04.md)
+used a different trainer and retains its original results.
 
 ## Intended use
 
 - Exercise a reproducible train/validation/test workflow and immutable model manifest.
 - Verify local batch scoring, SQLite publication, read-only API behavior and dashboard data.
-- Compare a fixed Logistic Regression baseline with a small LightGBM candidate grid.
+- Compare a fixed Logistic Regression baseline with three histogram boosting configurations.
 
 Do not use the scores to contact, rank, deny service to, or make decisions about real people.
 The targets and features are simulated; they do not implement or validate KKBox's renewal
@@ -31,23 +31,23 @@ model fitting use train only. The final test is used after validation selection 
 ## Model selection
 
 Logistic Regression uses a train-only StandardScaler with C=1 and max_iter=500. The positive
-rate baseline is `DummyClassifier(strategy="prior")`. LightGBM compares three predeclared
-configurations with bounded leaves/depth, learning rate, estimator count and minimum child
-size. It uses one CPU thread, a fixed seed, `deterministic=True` and `force_col_wise=True`.
+rate baseline is `DummyClassifier(strategy="prior")`. Scikit-learn histogram gradient boosting
+uses a [fixed grid](ML_EVALUATION.md), one OpenMP thread, a fixed seed and no early stopping.
 
 The candidate with the highest validation average precision is selected. Exact ties keep
-Logistic Regression, then the earlier LightGBM grid row. The frozen selected model and
+Logistic Regression, then the earlier histogram grid row. The frozen selected model and
 reference baselines are evaluated once on test. There is no test tuning or train-plus-validation
 refit. Only the selected model's test-cohort scores are published.
 
 ## Recorded synthetic event-derived run
 
 With 650 generated customers and seed 342, Logistic Regression was selected: validation AP
-was 0.3093 for Logistic Regression versus 0.2984, 0.2948 and 0.3022 for the three LightGBM
+was 0.3093 for Logistic Regression versus 0.2986, 0.3011 and 0.2948 for the three histogram
 configurations. On the held-out synthetic event-derived cohort, selected-model AP was 0.2515,
 ROC-AUC 0.6780, Brier 0.1317, log loss 0.4217, precision@10% 0.2923 and recall@10% 0.1827.
-The constant-prior AP was 0.1600. Full values, hashes and replay result are in the evidence
-record.
+The constant-prior AP was 0.1600. The 28-pair comparison includes regressions: in the
+650-customer snapshot with seed 100 the new winner captured 20 rather than 26 churners in
+the first 65 rows. The owner must review this trade-off before adoption.
 
 These are one-run synthetic measurements. They do not establish live or prospective accuracy,
 calibration on a real population, impact on retention, or generalization to unseen customers.
