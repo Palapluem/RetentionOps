@@ -16,7 +16,21 @@ To intentionally refresh the lock, use a dedicated tooling environment with uv 0
 
 ```bash
 uv pip compile pyproject.toml --extra dev --python-version 3.11 --generate-hashes --output-file requirements.lock
+uv pip compile requirements-api.in -c requirements.lock --python-version 3.11 --generate-hashes --output-file requirements-api.lock
 ```
+
+Rebuild the serving lock after changing the full lock. The serving build must not require
+training wheels. Keep Python 3.11's bootstrap packages pinned as well. Test a fresh `.venv-api`
+using the [serving setup](README.md#serve-an-existing-synthetic-publication-without-training-tools).
+From the development environment audit both the files (README) and the installed environment:
+
+```bash
+packages=$(.venv-api/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+python -m pip_audit --path "$packages" --strict
+python -m pytest -q tests/test_python_locks.py
+```
+
+A clean serving audit does not clear the training or cloud audits. All remain mandatory.
 
 Review changed package versions/hashes and rerun checks in a fresh environment. The lock
 includes dev/build tools so both clean editable installs and container builds can avoid

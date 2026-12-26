@@ -7,7 +7,7 @@ import subprocess
 import sys
 from threading import Thread
 
-import httpx
+import httpx2
 import pytest
 import uvicorn
 
@@ -28,7 +28,9 @@ def live_api(publication):
         worker = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         worker.start()
         try:
-            with httpx.Client(base_url=f"http://{host}:{port}", trust_env=False, timeout=10) as api:
+            with httpx2.Client(
+                base_url=f"http://{host}:{port}", trust_env=False, timeout=10
+            ) as api:
                 yield api
         finally:
             server.should_exit = True

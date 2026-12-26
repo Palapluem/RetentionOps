@@ -1,6 +1,7 @@
 **
 !pyproject.toml
 !requirements.lock
+!requirements-api.lock
 !README.md
 !src
 !src/**

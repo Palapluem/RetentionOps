@@ -10,6 +10,7 @@ FORBIDDEN = (
     "artifacts/",
     "private/",
     ".venv/",
+    ".venv-api/",
 )
 SECRET = re.compile(
     rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"

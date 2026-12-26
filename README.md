@@ -55,9 +55,25 @@ API/web healthchecks allow startup on a fresh volume, where System shows an empt
 Run the pipeline and refresh to inspect the published release. `/ready` remains the separate
 score-readiness check and returns 503 until a valid release exists.
 
-The API and pipeline now build separate images. The API installs only the serving dependencies
-from the hash-checked wheels. The training environment still has an [open LightGBM audit
-finding](https://github.com/Palapluem/RetentionOps/issues/27). Do not import external models.
+The API build uses `requirements-api.lock` and does not need training wheels. The training
+environment still has an [open LightGBM audit finding](https://github.com/Palapluem/RetentionOps/issues/27).
+Do not import external models.
+
+### Serve an existing synthetic publication without training tools
+
+From the checkout, use a fresh Python 3.11 environment. Point `RETENTIONOPS_ROOT` at the
+existing demo root (the parent of `artifacts/`). Without a publication `/ready` returns 503.
+
+```bash
+python3.11 -m venv .venv-api
+.venv-api/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements-api.lock
+.venv-api/bin/python -m pip check
+PYTHONPATH=src .venv-api/bin/python -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000
+```
+
+Do not install the full project or run the pipeline in `.venv-api`. Keep one local API worker
+and one pipeline writer per root. This environment can serve verified scores from either
+model family without deserializing a model.
 
 ## Inspect or restore a local publication
 
@@ -184,8 +200,10 @@ and evaluation freeze (2026-11-03) are fixed for reproducibility. Run one writer
 source .venv/bin/activate
 RETENTIONOPS_ROOT="$(mktemp -d)" bash scripts/local_smoke.sh
 python scripts/export_contracts.py
-python -m pip_audit -r requirements.lock --require-hashes --disable-pip
-python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip
+python -m pip check
+python -m pip_audit -r requirements-api.lock --require-hashes --disable-pip --strict
+python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip --strict
+python -m pip_audit -r requirements.lock --require-hashes --disable-pip --strict
 python scripts/check_repository.py
 npm --prefix apps/web ci
 npm --prefix apps/web run lint
@@ -200,6 +218,7 @@ npm run test:e2e
 To measure a larger synthetic run without changing your current publication, use
 `python scripts/measure_scale.py --customers 2000`. The [scale probe](docs/TESTING.md#local-scale-probe)
 reports CLI time, peak memory and verified API read timings. See [results and limits](docs/evidence/ROP-027_2026-12-26.md).
+For [concurrent HTTP reads](docs/TESTING.md#concurrent-http-reads), run `python scripts/measure_concurrency.py`.
 
 Browser tests launch the built web app and API on ports 3100 and 8100 with a fresh temporary
 synthetic fixture. The default suite disables inference. With the same setup and the local

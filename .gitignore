@@ -2,6 +2,7 @@
 /RetentionOps_Execution_Kit_2026-11-04.zip
 .DS_Store
 .venv/
+.venv-api/
 __pycache__/
 *.py[cod]
 *.egg-info/

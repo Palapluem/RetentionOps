@@ -4,8 +4,7 @@ WORKDIR /app
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir /workspace && chown appuser:appuser /workspace
 
-# Both targets install offline from the same hash-checked wheels. The wheelhouse
-# is mounted during the build only; no training wheels enter the API layers.
+# Only the pipeline needs the training wheelhouse.
 FROM base AS wheels
 COPY requirements.lock ./
 RUN python -m pip download --no-cache-dir --only-binary=:all: --require-hashes \
@@ -17,16 +16,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.lock ./
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
-    python -m pip install --no-index --find-links=/wheels --require-hashes -r requirements.lock
+    python -m pip install --no-index --find-links=/wheels --require-hashes -r requirements.lock \
+    && python -m pip check
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN python -m pip install --no-index --no-deps --no-build-isolation .
 USER appuser
 CMD ["retentionops", "events", "--root", "/workspace"]
 
+# BuildKit can build this target without downloading or resolving the training stack.
 FROM base AS api
-RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
-    python -m pip install --no-index --find-links=/wheels fastapi pydantic uvicorn \
+COPY requirements-api.lock ./
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-api.lock \
     && python -m pip check
 COPY src/retentionops ./retentionops
 USER appuser
