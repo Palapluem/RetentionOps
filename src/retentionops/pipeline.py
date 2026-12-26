@@ -22,6 +22,7 @@ from .data import (
     ingest_snapshots,
     sha256_file,
 )
+from .explain import explain_scores
 from .integrity import (
     CURRENT_PROTOCOL,
     MODEL_PREFIXES,
@@ -68,14 +69,21 @@ def run_event_pipeline(
 
 
 def run_event_source_pipeline(
-    root: Path, source_release_id: str, seed: int = SEED, as_of: date = DEFAULT_AS_OF
+    root: Path,
+    source_release_id: str,
+    seed: int = SEED,
+    as_of: date = DEFAULT_AS_OF,
+    *,
+    activity_receipt: Path | None = None,
 ) -> dict:
     """Run features, temporal evaluation and publication from an ingested source release."""
     from .events import prepare_features_from_release
 
     root = root.resolve()
     with tracked_run(root, "event-source") as run_id:
-        records, source = prepare_features_from_release(root, source_release_id, as_of)
+        records, source = prepare_features_from_release(
+            root, source_release_id, as_of, activity_receipt=activity_receipt
+        )
         return fit_and_publish(root, records, source, seed, as_of, run_id=run_id)
 
 
@@ -97,7 +105,9 @@ def fit_and_publish(
             "polars",
         )
     }
+    explanation, explanation_rows = explain_scores(model, records, test, probabilities)
     config = {
+        "explanation": explanation,
         "seed": seed,
         "protocol": CURRENT_PROTOCOL,
         "selection_metric": selection["metric"],
@@ -183,5 +193,5 @@ def fit_and_publish(
             (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
             staged.rename(release)
     scores = [(version, *row) for row in predictions]
-    publish(root, manifest, scores, snapshots=records, run_id=run_id)
+    publish(root, manifest, scores, snapshots=records, run_id=run_id, explanations=explanation_rows)
     return manifest

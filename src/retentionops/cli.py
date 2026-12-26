@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from .data import DEFAULT_AS_OF, SEED, sha256_file
-from .events import generate_events, ingest_event_source
+from .events import check_activity_delivery, generate_events, ingest_event_source, producer_receipt
 from .recovery import list_releases, restore_release
 from .runs import complete_source_stage, tracked_run
 
@@ -22,6 +22,8 @@ def main() -> None:
             "generate-events",
             "ingest-events",
             "run-events",
+            "activity-receipt",
+            "check-activity",
             "releases",
             "restore-release",
             "publish-gcp",
@@ -36,6 +38,9 @@ def main() -> None:
     parser.add_argument("--source-id", help="Stable source identity for an ingested event file")
     parser.add_argument("--complete-through", type=date.fromisoformat)
     parser.add_argument("--source-release", help="Previously ingested event release ID")
+    parser.add_argument(
+        "--activity-receipt", type=Path, help="Required for check-activity; optional for run-events"
+    )
     parser.add_argument("--model-version", help="Exact verified model version to restore")
     parser.add_argument("--expected-active", help="Current model version from releases")
     parser.add_argument("--bucket", help="Existing private GCS bucket")
@@ -47,6 +52,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     root = args.root.resolve()
+    if args.activity_receipt is not None and args.command not in ("run-events", "check-activity"):
+        parser.error("--activity-receipt requires run-events or check-activity")
     if args.command != "restore-release" and (args.model_version or args.expected_active):
         parser.error("--model-version and --expected-active require restore-release")
     try:
@@ -114,12 +121,30 @@ def main() -> None:
                     args.input, root, args.source_id, args.complete_through
                 )
                 complete_source_stage(root, run_id, result["rows"])
+        elif args.command == "activity-receipt":
+            if args.input is None or args.source_id is None or args.complete_through is None:
+                parser.error(
+                    "activity-receipt requires --input, --source-id, and --complete-through"
+                )
+            result = producer_receipt(args.input, args.source_id, args.complete_through, args.as_of)
+        elif args.command == "check-activity":
+            if args.source_release is None or args.activity_receipt is None:
+                parser.error("check-activity requires --source-release and --activity-receipt")
+            result = check_activity_delivery(
+                root, args.source_release, args.as_of, args.activity_receipt
+            )
         elif args.command == "run-events":
             from .pipeline import run_event_source_pipeline
 
             if args.source_release is None:
                 parser.error("run-events requires --source-release")
-            result = run_event_source_pipeline(root, args.source_release, args.seed, args.as_of)
+            result = run_event_source_pipeline(
+                root,
+                args.source_release,
+                args.seed,
+                args.as_of,
+                activity_receipt=args.activity_receipt,
+            )
         else:
             from .pipeline import run_event_pipeline, run_pipeline
 

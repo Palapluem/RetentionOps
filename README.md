@@ -10,7 +10,7 @@ Synthetic JSONL → staged validation → immutable source release
   → known-at-cutoff revisions → point-in-time CSV / typed Parquet features
   → train-only Logistic Regression / bounded sklearn histogram boosting candidates
   → validation-only selection → frozen test evaluation + constant-prior reference
-  → immutable selected model → atomic features / scores / successful run publication
+  → immutable selected model → atomic features / scores / SHAP / successful run publication
   → typed FastAPI workspace → same-origin Next.js proxy → analyst workspace
 ```
 
@@ -32,13 +32,26 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 | Web route | View |
 |---|---|
 | `/` or `/system` | System: retention review, release evidence and attempts |
-| `/overview` | Retention Overview |
-| `/risk` | Risk explorer and model-pinned customer details |
+| `/overview` | One-month campaign simulator, ranked fee exposure and holdout metrics |
+| `/risk` | Risk explorer, pinned subscriber details and signed SHAP values |
 | `/cohorts` | Cohort analytics |
-| `/status` | Data & model lineage and selection details |
+| `/status` | Data & model lineage, activity delivery and average score contributions |
 
 All sources and outcomes remain generated synthetic data. Approved real-source access and
 a business ground-truth definition are still open gates.
+
+### Three-minute review
+
+1. Open **Data & model**. A verified watermark and an unchecked activity feed can coexist.
+   Check whether a producer receipt was supplied before interpreting inactivity.
+2. In **Overview**, change the contact group from 10% to 20%. Compare spend and net value,
+   then set **Churn prevented** to zero. The spend remains even when the benefit disappears.
+   No response rate was learned and no message is sent.
+3. Open that group. Select a subscriber and compare each signed change with the training
+   reference. These numbers explain the model score, not the effect of an intervention.
+
+[Simulator](docs/evidence/rop-034-campaign.png) · [Score detail](docs/evidence/rop-034-shap.png) ·
+[Study and recovery evidence](docs/evidence/ROP-034_2026-12-27.md) · [Human review route](docs/wayfinder/map.md)
 
 ## Run with Docker
 
@@ -145,12 +158,29 @@ preserves the earlier snapshot smoke path. To exercise the first pipeline as sep
 replayable stages:
 
 ```bash
-retentionops generate-events --output data/incoming/demo-events.jsonl --customers 650
-retentionops ingest-events --input data/incoming/demo-events.jsonl \
-  --source-id demo-feed --complete-through 2026-11-03
-# Copy source_release_id from the intake report:
-retentionops run-events --source-release 'PASTE_SOURCE_RELEASE_ID'
+demo=$(mktemp -d)
+retentionops generate-events --root "$demo" --output "$demo/export.jsonl" --customers 650
+# Produce this on the original export, before copying the events to the consumer.
+retentionops activity-receipt --input "$demo/export.jsonl" --source-id demo-feed \
+  --complete-through 2026-11-03 > "$demo/receipt.json"
+cp "$demo/export.jsonl" "$demo/delivery.jsonl"
+retentionops ingest-events --root "$demo" --input "$demo/delivery.jsonl" \
+  --source-id demo-feed --complete-through 2026-11-03 > "$demo/intake.json"
+release=$(python -c 'import json,sys; print(json.load(sys.stdin)["source_release_id"])' < "$demo/intake.json")
+retentionops check-activity --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
 ```
+
+Stop here for a read-only check of the ingested source. After `delivery: matched`, run the
+following command only if you want to train and publish:
+
+```bash
+retentionops run-events --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
+```
+
+Set `RETENTIONOPS_ROOT="$demo"` when starting the API to inspect this separate run. The CLI
+uses `--root`, not that environment variable. A `run-events` replay without a receipt reports
+`not_checked`, even if an [earlier check](docs/OPERATIONS.md#check-activity-before-training) succeeded.
+Do not create a replacement receipt from a damaged delivery to make the check pass.
 
 Intake validates the staged bytes and atomically publishes a content-addressed release under
 `data/events/`. Replay verifies its checksum and quality manifest before features, training,

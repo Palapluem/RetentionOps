@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .attribution import attribution_hash
 from .data import Snapshot
 from .integrity import encoded_features
 from .publication import Publication, verified_publication
@@ -24,6 +25,13 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 CREATE INDEX IF NOT EXISTS risk_order
     ON predictions(model_version, churn_probability DESC, customer_id);
+CREATE TABLE IF NOT EXISTS score_explanations (
+    model_version TEXT NOT NULL, customer_id TEXT NOT NULL, as_of_date TEXT NOT NULL,
+    contributions TEXT NOT NULL,
+    PRIMARY KEY(model_version, customer_id, as_of_date),
+    FOREIGN KEY(model_version, customer_id, as_of_date)
+        REFERENCES predictions(model_version, customer_id, as_of_date)
+);
 CREATE TABLE IF NOT EXISTS active_release (
     slot INTEGER PRIMARY KEY CHECK(slot = 1),
     model_version TEXT NOT NULL REFERENCES releases(model_version)
@@ -47,6 +55,7 @@ def publish(
     scores: list[tuple],
     snapshots: list[Snapshot] | None = None,
     run_id: str | None = None,
+    explanations: list[tuple] | None = None,
 ) -> None:
     """Publish immutable scores/features, the active pointer and job success atomically."""
     if len(scores) != manifest["cohorts"]["test"]["rows"]:
@@ -104,15 +113,31 @@ def publish(
             if stored_snapshots != encoded_snapshots:
                 raise ValueError("Refusing to mutate features for an immutable model release")
 
+        if explanations is not None:
+            header = manifest["identity"]["config"].get("explanation")
+            if not header or attribution_hash(explanations) != header["rows_sha256"]:
+                raise ValueError("Refusing to publish explanations outside the immutable identity")
         conn.execute("INSERT OR IGNORE INTO releases VALUES (?, ?)", (version, encoded))
         if prior is None:
             conn.executemany("INSERT INTO predictions VALUES (?, ?, ?, ?)", scores)
+            if explanations is not None:
+                conn.executemany(
+                    "INSERT INTO score_explanations VALUES (?, ?, ?, ?)",
+                    ((version, *row) for row in explanations),
+                )
             if encoded_snapshots is not None:
                 conn.executemany(
                     "INSERT INTO feature_snapshots VALUES (?, ?, ?, ?)",
                     [(version, *row) for row in encoded_snapshots],
                 )
-        # Include read-side reconciliation in the same rollback boundary as activation.
+        # A trigger on any inserted row can change the manifest after its initial write.
+        if (
+            conn.execute(
+                "SELECT 1 FROM releases WHERE model_version=? AND manifest=?", (version, encoded)
+            ).fetchone()
+            is None
+        ):
+            raise sqlite3.IntegrityError("Persisted release manifest changed before activation")
         release = verified_publication(conn, manifest)
         activate(conn, release, run_id)
 
@@ -124,6 +149,7 @@ def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None)
     if release.status.publication_sha256 is None:
         raise ValueError("Rebuild a legacy publication before activation")
     version = release.status.model_version
+    verified_changes = conn.total_changes
     pointer = conn.execute(
         "INSERT INTO active_release VALUES (1, ?) "
         "ON CONFLICT(slot) DO UPDATE SET model_version=excluded.model_version",
@@ -167,6 +193,10 @@ def activate(conn: sqlite3.Connection, release: Publication, run_id: str | None)
         is None
     ):
         raise sqlite3.IntegrityError("Active release changed during activation")
+    # SQLite total_changes includes trigger writes. After verification, only the pointer
+    # and optional completion can change. Do not commit a silently altered publication.
+    if conn.total_changes - verified_changes != 1 + int(run_id is not None):
+        raise sqlite3.IntegrityError("Unexpected writes after publication verification")
 
 
 @contextmanager

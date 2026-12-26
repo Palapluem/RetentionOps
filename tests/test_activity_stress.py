@@ -105,7 +105,7 @@ def test_control_matches_previous_study_and_label_shock_preserves_frozen_scores(
     assert shock["positives"] - outage["positives"] == trial["lost_renewals"] > 0
     assert shock["affected_positives"] - outage["affected_positives"] == trial["lost_renewals"]
     assert trial["masked_days"] > 0
-    for arm in stress.ARMS:
+    for arm in ("v3", "lr30", "lr90"):
         base, a, b = (s["results"][arm] for s in (control, outage, shock))
         assert base["score_sha256"] == prior["results"][arm]["score_sha256"]
         assert a["score_sha256"] == b["score_sha256"] != base["score_sha256"]
@@ -118,7 +118,8 @@ def test_full_report_requires_all_scenarios_and_both_references(monkeypatch):
     for *_, old in (*compare_activity.PANELS, *compare_ensemble.PANELS):
         assert set(stress.SEEDS).isdisjoint(old)
 
-    def trial(customers, seed):
+    def trial(customers, seed, challenger):
+        assert challenger == "lr90"
         assert customers == 650
         scenarios = {}
         for name in stress.SCENARIOS:
@@ -136,7 +137,7 @@ def test_full_report_requires_all_scenarios_and_both_references(monkeypatch):
                         "affected_risk": 0.15,
                         "captured": {5: 12, 10: 20, 20: 35},
                     }
-                    for arm in stress.ARMS
+                    for arm in ("v3", "lr30", "lr90")
                 },
                 "displaced": {ref: {5: 2, 10: 5, 20: 10} for ref in stress.REFERENCES},
             }

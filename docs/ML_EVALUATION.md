@@ -122,3 +122,31 @@ outcomes. Both masked scenarios must produce identical score vectors. The signed
 gap is mean predicted probability minus observed prevalence; it does not assess individual
 calibration bins. Compare models **within** a scenario. The disengagement scenario changes
 prevalence, so its absolute AP cannot establish improvement over the control.
+
+[ROP-034](evidence/ROP-034_2026-12-27.md) uses the same gates on a separate panel of 20
+seeds. Its fixed LR replaces the count with 7/30/90-day shares, the change vs the preceding
+23 days, and capped inactivity. Payment failures, tenure, fee and auto-renew remain. No
+outcome, key, receipt, revision count or availability enters the nine columns. The study
+requires exposure before the final week; it does not impute a missing previous rate. It
+failed the control comparison with LR30 and both disengagement comparisons. Do not promote
+this challenger, LR90 or an alternative selected from these September results.
+
+## Explaining a published score
+
+`interventional-probability-shap-v1` applies to the **selected five-input model**, including
+the fitted scaler for LR. Sort training observations by customer and cutoff. Sample up to
+eight without replacement via `default_rng(31034)` before explaining the scored cohort.
+No test row or validation row is a reference. For a subset S, `v(S)` is the mean predicted
+probability after substituting the subscriber's values for S into each reference row.
+Keep all omitted fields from the same row. For each feature j, sum
+`[v(S ∪ {j}) − v(S)] / [5 × choose(4, |S|)]` over subsets without j.
+
+This enumerates 32 coalitions in batches of at most 128 observations. It is exact for this
+small empirical background, not a population estimate. Reference choice matters and hybrid
+rows can be implausible when inputs are correlated. `v(∅)` is the baseline, not the cohort
+churn rate. Its sum with the signed effects must reproduce the score within `1e-10` absolute
+error. Mean absolute values describe magnitude, not direction or causal leverage.
+
+`identity.config.explanation` binds method, reference size, baseline and an ordered digest
+of customer/cutoff/contribution rows in `FEATURES` order. Stored values are probabilities;
+the UI multiplies differences by 100 for percentage points. No model is loaded on read.

@@ -56,8 +56,9 @@ calibration on a real population, impact on retention, or generalization to unse
 
 The local manifest binds the source and feature hashes, implementation hash, Python and
 dependency versions, candidate grid, selected parameters, seed, freeze date and serialized
-model checksum. The SQLite publisher commits the model manifest, selected test scores and
-active pointer in one transaction. Replays retain the same identity and checksum. Artifact
+model checksum. New releases also bind [probability SHAP](ML_EVALUATION.md#explaining-a-published-score)
+for the existing five inputs. The SQLite publisher commits the model manifest, selected test
+scores, explanations and active pointer in one transaction. Replays retain the same identity and checksum. Artifact
 loading is limited to files created by this project; the serving API reads published scores
 only and does not load the model.
 
@@ -67,6 +68,9 @@ only and does not load the model.
 - Repeated customers cross temporal cohorts, so this is not a cold-start evaluation.
 - A held-out historical cohort does not establish future performance.
 - Calibration bins are descriptive and are not a calibrated production guarantee.
-- No campaign uplift or intervention effect is measured.
+- SHAP depends on a small reference sample. It does not identify the causes of churn.
+- No campaign uplift or intervention effect is measured. The simulator uses assumptions.
+- Neither the longer window nor the multi-window policy passed all stress checks. Activity
+  delivery diagnostics are not additional model inputs.
 - Cloud Run/BigQuery batch scoring, production identity/access, source-rights review and real
   data promotion remain unimplemented or gated by [cloud readiness issue #2](https://github.com/Palapluem/RetentionOps/issues/2).

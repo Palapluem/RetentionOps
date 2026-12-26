@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .integrity import ReleaseFacts, ReviewPoint, verify_release
+from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -36,6 +36,7 @@ class Overview(Contract):
     high_risk_customers: int
     review_capacity: int
     test_churned: int
+    fee_exposure: list[ExposurePoint]
     limitations: list[str]
 
 
@@ -118,6 +119,16 @@ class JobPage(Contract):
     unfinished: UnfinishedAttempts | None
 
 
+class ActivitySummary(Contract):
+    schema_version: Literal["activity-windows-v1"]
+    delivery: Literal["matched", "not_checked"]
+    receipt_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None
+    scored: int
+    comparable: int
+    silent_30d: int
+    sharp_decline: int
+
+
 class ModelStatus(Contract):
     data_mode: Literal["SYNTHETIC"] = "SYNTHETIC"
     model_version: str
@@ -137,6 +148,8 @@ class ModelStatus(Contract):
     evaluation_freeze: date
     source_complete_through: date | None
     quality: dict[str, int | str]
+    activity: ActivitySummary | None
+    mean_abs_shap: dict[str, float] | None
     features: list[str]
     limitations: list[str]
     runs: list[RunInfo]
@@ -157,7 +170,7 @@ def verified_publication(
     facts = verify_release(conn, manifest)
     cohorts = _cohorts(manifest, facts)
     summary = _overview(manifest, facts)
-    status = _model_status(manifest, facts.selection, history)
+    status = _model_status(manifest, facts, history)
     return Publication(
         overview=summary,
         cohorts=cohorts,
@@ -182,6 +195,7 @@ def _overview(manifest, facts: ReleaseFacts):
         test_churned=values["positives"],
         review_capacity=values["selected_k"],
         captured_churners=next(p.captured for p in facts.review_curve if p.top_pct == 10),
+        fee_exposure=facts.fee_exposure,
         precision_at_10pct=values["precision_at_10pct"],
         limitations=manifest["limitations"],
         **{
@@ -211,15 +225,29 @@ def _cohorts(manifest, facts: ReleaseFacts):
     )
 
 
-def _model_status(manifest, selection, history: JobPage | None):
+def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
+    selection = facts.selection
     events = manifest["source"].get("events", {})
     candidate = selection.get("selected_candidate", "logistic_regression")
     selected_result = next(
         (row for row in selection.get("candidates", []) if row["candidate"] == candidate),
         {},
     )
+    activity = None
+    if "activity" in manifest["source"]:
+        activity = ActivitySummary.model_validate(manifest["source"]["activity"], strict=True)
+        if (
+            not events
+            or activity.scored != manifest["cohorts"]["test"]["rows"]
+            or not 0 <= activity.silent_30d <= activity.comparable <= activity.scored
+            or not 0 <= activity.sharp_decline <= activity.comparable
+            or (activity.delivery == "matched") != (activity.receipt_sha256 is not None)
+        ):
+            raise ValueError("Invalid activity evidence")
     return ModelStatus(
         model_version=manifest["model_version"],
+        activity=activity,
+        mean_abs_shap=facts.mean_abs_shap,
         model_family=selection.get("selected_model_family", "logistic_regression"),
         selected_candidate=candidate,
         selection_metric=selection.get("metric"),

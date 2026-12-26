@@ -2,6 +2,33 @@
 
 Canonical map: https://github.com/Palapluem/RetentionOps/issues/5
 
+## Consolidated review route (ROP-034, 27 December 2026 Bangkok)
+
+Before the [decision workspace](https://github.com/Palapluem/RetentionOps/issues/61),
+`python scripts/review_stack.py` at `79fbc18` found all 29 open PR head commits in
+its full history, 64 commits ahead of `origin/main` (`d49a163`). No PR was merged,
+closed or retargeted. Ancestry alone cannot rule out later reversions or prove approval.
+
+| Review checkpoint | Scope | Avoid double counting |
+|---|---|---|
+| #4, #8, #11, #15, #17, #19, #21, #23, #25 | Foundation through verified serving | #9 joins via `b8da121`. Review the combined UI and API, not a second UI merge. |
+| #28, #30, #32, #34, #36, #38, #40, #42, #44, #46, #48, #50 | Recovery, quality and scaling | #13 joins via `1de0f15`. #51 and #50 share `8b1d6a6`; their bases differ. |
+| #53, #55 | LightGBM-free training candidate and offline blend | #56 and #55 share `ba8038d`; #56 is the older combined diff to main. |
+| #58, #60 | Offline activity studies | #60 includes #58 and blocks promotion of LR90. Neither changes the v3 selector. |
+
+GitHub reported `UNSTABLE` on the 13 PRs from #28 through #51 in this list and `CLEAN`
+on the other 16. Do not roll out intermediate trainers or waive [#27](https://github.com/Palapluem/RetentionOps/issues/27).
+`CLEAN` is a merge-state observation, not a review or an audit. Rerun the read-only report
+with authenticated `gh` and full local Git history before deciding. Investigate any
+`not_proven` ID or shallow history; refresh refs separately if needed.
+
+**Owner decision:** review one combined diff against the current main plus the incremental
+`79fbc18...HEAD` diff. Check for unrelated changes and lost behavior at both joins. Recheck
+head SHAs, base drift, tests and dependency gates. If approved, prefer a history-preserving
+merge of the reviewed combined tip rather than merging overlapping stacks. Only then
+reconcile remaining PRs and issue references by verified ancestry. Keep branches and human
+review threads until the owner signs off. A model restore changes data, not Git history.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

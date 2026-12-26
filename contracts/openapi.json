@@ -717,6 +717,63 @@
   },
   "components": {
     "schemas": {
+      "ActivitySummary": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "activity-windows-v1",
+            "title": "Schema Version"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "not_checked"
+            ],
+            "title": "Delivery"
+          },
+          "receipt_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Sha256"
+          },
+          "scored": {
+            "type": "integer",
+            "title": "Scored"
+          },
+          "comparable": {
+            "type": "integer",
+            "title": "Comparable"
+          },
+          "silent_30d": {
+            "type": "integer",
+            "title": "Silent 30D"
+          },
+          "sharp_decline": {
+            "type": "integer",
+            "title": "Sharp Decline"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "delivery",
+          "receipt_sha256",
+          "scored",
+          "comparable",
+          "silent_30d",
+          "sharp_decline"
+        ],
+        "title": "ActivitySummary"
+      },
       "Cohort": {
         "properties": {
           "as_of_date": {
@@ -842,6 +899,16 @@
             "type": "object",
             "title": "Features"
           },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "feature_max_event_at": {
             "type": "string",
             "format": "date",
@@ -866,6 +933,7 @@
           "churn_probability",
           "risk_band",
           "features",
+          "explanation",
           "feature_max_event_at",
           "source_max_available_at",
           "source_release_id"
@@ -1114,6 +1182,40 @@
           "detail"
         ],
         "title": "ErrorDetail"
+      },
+      "ExposurePoint": {
+        "properties": {
+          "top_pct": {
+            "type": "integer",
+            "title": "Top Pct"
+          },
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed"
+          },
+          "monthly_fees": {
+            "type": "number",
+            "title": "Monthly Fees"
+          },
+          "risk_weighted_fees": {
+            "type": "number",
+            "title": "Risk Weighted Fees"
+          },
+          "expected_churners": {
+            "type": "number",
+            "title": "Expected Churners"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "top_pct",
+          "reviewed",
+          "monthly_fees",
+          "risk_weighted_fees",
+          "expected_churners"
+        ],
+        "title": "ExposurePoint"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1533,6 +1635,30 @@
             "type": "object",
             "title": "Quality"
           },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mean_abs_shap": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Abs Shap"
+          },
           "features": {
             "items": {
               "type": "string"
@@ -1585,6 +1711,8 @@
           "evaluation_freeze",
           "source_complete_through",
           "quality",
+          "activity",
+          "mean_abs_shap",
           "features",
           "limitations",
           "runs",
@@ -1694,6 +1822,13 @@
             "type": "integer",
             "title": "Test Churned"
           },
+          "fee_exposure": {
+            "items": {
+              "$ref": "#/components/schemas/ExposurePoint"
+            },
+            "type": "array",
+            "title": "Fee Exposure"
+          },
           "limitations": {
             "items": {
               "type": "string"
@@ -1722,6 +1857,7 @@
           "high_risk_customers",
           "review_capacity",
           "test_churned",
+          "fee_exposure",
           "limitations"
         ],
         "title": "Overview"
@@ -1977,6 +2113,41 @@
           "error_type"
         ],
         "title": "RunInfo"
+      },
+      "ScoreExplanation": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "const": "interventional-probability-shap-v1",
+            "title": "Method"
+          },
+          "base_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Base Probability"
+          },
+          "background_rows": {
+            "type": "integer",
+            "title": "Background Rows"
+          },
+          "contributions": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Contributions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "base_probability",
+          "background_rows",
+          "contributions"
+        ],
+        "title": "ScoreExplanation"
       },
       "SourceTruth": {
         "properties": {

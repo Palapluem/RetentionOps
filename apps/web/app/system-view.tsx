@@ -384,6 +384,12 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           {quality
             ? "The latest attempt failed. The previous successful release remains active."
             : "The latest attempt failed. Check the pipeline history before retrying."}{" "}
+          {latest.error_type === "ActivityDeliveryMismatch" && (
+            <>
+              Activity delivery did not match the producer receipt. Check the export before
+              retrying.{" "}
+            </>
+          )}
           {quality && <a href="#pipeline-attempts">View attempts</a>}
         </p>
       )}

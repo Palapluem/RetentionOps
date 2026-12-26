@@ -48,6 +48,13 @@ class RiskPage(Contract):
     items: list[RiskItem]
 
 
+class ScoreExplanation(Contract):
+    method: Literal["interventional-probability-shap-v1"]
+    base_probability: Probability
+    background_rows: int
+    contributions: dict[str, float]
+
+
 class CustomerDetail(Contract):
     customer_id: str
     model_version: str
@@ -55,6 +62,7 @@ class CustomerDetail(Contract):
     churn_probability: Probability
     risk_band: Band
     features: dict[str, float]
+    explanation: ScoreExplanation | None
     feature_max_event_at: date
     source_max_available_at: date
     source_release_id: str
@@ -192,7 +200,22 @@ def customer(conn, customer_id, version=None):
     if row is None:
         raise HTTPException(404, "Customer not in this scored cohort")
     snapshot = json.loads(row["snapshot"])
+    evidence = manifest["identity"]["config"].get("explanation")
+    explanation = None
+    if evidence is not None:
+        encoded = conn.execute(
+            "SELECT contributions FROM score_explanations "
+            "WHERE model_version=? AND customer_id=? AND as_of_date=?",
+            (manifest["model_version"], customer_id, row["as_of_date"]),
+        ).fetchone()[0]
+        explanation = ScoreExplanation(
+            method=evidence["method"],
+            base_probability=evidence["base_probability"],
+            background_rows=evidence["background_rows"],
+            contributions=dict(zip(FEATURES, json.loads(encoded), strict=True)),
+        )
     return CustomerDetail(
+        explanation=explanation,
         customer_id=customer_id,
         model_version=manifest["model_version"],
         as_of_date=row["as_of_date"],

@@ -6,25 +6,36 @@
 flowchart LR
   G[Synthetic generator or synthetic JSONL file] --> I[Staged intake: schema, identity, revision, watermark]
   I --> R[(Immutable event release + quality manifest)]
+  G -. optional receipt before transfer .-> C{Activity dates match?}
   R --> F[Point-in-time features + mature renewal labels]
-  F --> Q[(Immutable CSV / typed Parquet feature release)]
-  Q --> T[Train-only Logistic Regression + bounded histogram boosting candidates]
+  F --> C
+  C -->|Mismatch| B[Fail attempt, retain active release]
+  C -->|Matched or explicitly unchecked| Q[(Immutable CSV / typed Parquet feature release)]
+  Q -->|Activity windows only| W[Diagnostics and offline study, no promotion]
+  Q -->|Five approved inputs| T[Train-only Logistic Regression + bounded histogram boosting candidates]
   T --> E[Validation-only selection, then frozen test evaluation]
-  E --> M[(Immutable selected model + source lineage)]
-  E --> P[Atomic publication]
+  E --> H[Training-reference probability SHAP]
+  H --> M[(Immutable model + source lineage + explanation identity)]
+  H --> P[Atomic publication]
   M --> P
-  P --> S[(SQLite active release + features + scores + successful run)]
+  P --> S[(SQLite release + features + scores + SHAP + successful run)]
   S --> A[Typed read-only FastAPI workspace]
   S --> O[Read-only System inspection + model-byte checksum]
   M --> O
   O --> A
   A --> X[Same-origin allowlisted proxy]
   X --> U[Next.js analyst workspace]
+  U --> V[Browser-only scenario, no campaign execution]
 ```
 
 `events.py` owns event schema, local intake, immutable raw source releases, quality reports and
 point-in-time feature derivation. `data.py` owns the earlier snapshot schema/intake;
-`training.py` owns train-only model fitting and validation-only candidate selection;
+`activity.py` derives diagnostic windows and checks delivery against the supplied producer
+receipt. `training.py` owns train-only model fitting and validation-only candidate selection.
+`explain.py` evaluates coalitions during publication. `attribution.py` checks persisted
+contributions without importing the estimator or training libraries; `integrity.py` computes
+fee exposure during the ranked capture scan. `apps/web/lib/campaign.ts` applies assumptions.
+
 `pipeline.py` coordinates model selection, artifacts and lineage; `storage.py` owns
 publication transactions. `serving.py` reads consistent workspace views and `runs.py`
 records actual attempts; `api.py` serves bounded results. `cli.py` exposes generation,
@@ -41,8 +52,9 @@ Synthetic event intake copies the input into staging, validates all rows and rev
 the declared completeness watermark, writes deterministic provenance, then renames the
 release directory atomically. Replay verifies the raw hash and quality evidence before
 derivation. Feature Parquet and model artifacts are immutable and content-addressed. SQLite
-commits manifest, feature snapshots, predictions, the active pointer and successful run
-state together. Failed attempts remain observable without replacing the active release.
+commits manifest, feature snapshots, predictions, explanations, the active pointer and
+successful run state together. Once verified, the only permitted writes are the pointer and
+optional job completion. Extra trigger writes roll back activation, including on restore. Failed attempts remain observable without replacing the active release.
 A workspace request reads the active manifest and views within one read transaction,
 preventing mixed model releases. Customer detail requests pin the displayed model version.
 Every model entrypoint records an attempt, and conflicting replays of features or scores

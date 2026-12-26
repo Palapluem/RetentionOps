@@ -20,11 +20,12 @@ from datetime import date, timedelta
 from itertools import groupby, pairwise
 from operator import attrgetter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from . import activity
 from .data import (
     CUTOFFS,
     LABEL_HORIZON_DAYS,
@@ -170,6 +171,7 @@ def _scan_histories(
     complete_through: date,
     freeze: date | None = None,
     cutoffs: tuple[date, ...] = CUTOFFS,
+    profiles: list[activity.Activity] | None = None,
 ) -> tuple[list[Snapshot], dict]:
     if freeze is not None:
         if freeze > complete_through:
@@ -199,7 +201,7 @@ def _scan_histories(
                 raise ValueError("Logical event identity changed across customers")
             logical_ids.update(ids)
             if freeze is not None:
-                records.extend(_customer_features(customer, history, freeze, cutoffs))
+                records.extend(_customer_features(customer, history, freeze, cutoffs, profiles))
         except ValueError as exc:
             # A gap or ambiguous plan may be resolved by a later block of this customer.
             # Keep reading until we know whether regrouping is necessary.
@@ -221,22 +223,26 @@ def _scan_histories(
 
 
 def _scan_file(
-    path: Path, complete_through: date, freeze: date | None = None
+    path: Path,
+    complete_through: date,
+    freeze: date | None = None,
+    profiles: list[activity.Activity] | None = None,
 ) -> tuple[list[Snapshot], dict, str]:
     """Scan source rows once when grouped. Derive snapshots only when a freeze is given."""
     digest = hashlib.sha256()
     try:
         with closing(_iter_events(path, digest)) as events:
-            records, quality = _scan_histories(events, complete_through, freeze)
+            records, quality = _scan_histories(events, complete_through, freeze, profiles=profiles)
     except _InterleavedCustomers:
-        # Drop the failed scan's frame, IDs and partial observations before regrouping.
-        pass
+        # Discard partial observations before regrouping.
+        if profiles is not None:
+            profiles.clear()
     else:
         return records, quality, digest.hexdigest()
 
     digest = hashlib.sha256()
     with closing(_regrouped_events(path, digest)) as ordered:
-        records, quality = _scan_histories(ordered, complete_through, freeze)
+        records, quality = _scan_histories(ordered, complete_through, freeze, profiles=profiles)
     return records, quality, digest.hexdigest()
 
 
@@ -393,15 +399,21 @@ def build_features(
     freeze: date,
     complete_through: date,
     cutoffs: tuple[date, ...] = CUTOFFS,
+    *,
+    profiles: list[activity.Activity] | None = None,
 ) -> tuple[list[Snapshot], dict]:
     records, scanned = _scan_histories(
-        sorted(events, key=attrgetter("customer_id")), complete_through, freeze, cutoffs
+        sorted(events, key=attrgetter("customer_id")), complete_through, freeze, cutoffs, profiles
     )
     return records, _feature_quality(records, scanned, freeze, complete_through, cutoffs)
 
 
 def _customer_features(
-    customer: str, history: list[Event], freeze: date, cutoffs: tuple[date, ...]
+    customer: str,
+    history: list[Event],
+    freeze: date,
+    cutoffs: tuple[date, ...],
+    profiles: list[activity.Activity] | None = None,
 ) -> Iterator[Snapshot]:
     # Kind is invariant across revisions. Keep all renewal revisions for label maturity.
     renewals = [e for e in history if e.kind == "renewal" and e.available_at <= freeze]
@@ -423,7 +435,9 @@ def _customer_features(
         plan = plans[0]
         activity_start = max(plan.started_at, cutoff - timedelta(days=30))
         payment_start = max(plan.started_at, cutoff - timedelta(days=90))
-        activity = [
+        if profiles is not None:
+            profiles.append(activity.activity_at(history, known, plan, cutoff))
+        active_events = [
             e for e in known if e.kind == "activity" and activity_start <= e.occurred_at < cutoff
         ]
         payments = [
@@ -431,7 +445,7 @@ def _customer_features(
             for e in known
             if e.kind == "payment_failed" and payment_start <= e.occurred_at < cutoff
         ]
-        contributing = [plan, *activity, *payments]
+        contributing = [plan, *active_events, *payments]
         horizon = cutoff + timedelta(days=LABEL_HORIZON_DAYS)
         # Include corrections that removed a previously qualifying renewal.
         relevant_ids = {
@@ -447,7 +461,7 @@ def _customer_features(
         yield Snapshot(
             customer_id=customer,
             as_of_date=cutoff,
-            active_days_30d=len({e.occurred_at for e in activity if not e.deleted}),
+            active_days_30d=len({e.occurred_at for e in active_events if not e.deleted}),
             payment_failures_90d=sum(not e.deleted for e in payments),
             tenure_months=max(1, (cutoff - plan.started_at).days // 30),
             monthly_fee=plan.monthly_fee,
@@ -600,14 +614,81 @@ def prepare_event_dataset(root: Path, customers: int, seed: int, freeze: date):
     return prepare_features_from_release(root, event_manifest["source_release_id"], freeze)
 
 
-def prepare_features_from_release(root: Path, source_release_id: str, freeze: date):
-    """Derive and atomically publish features from a previously ingested event release."""
-    from .data import Snapshot, ingest_snapshots
+def producer_receipt(path: Path, source_id: str, complete_through: date, freeze: date) -> dict:
+    if not _SOURCE_ID.fullmatch(source_id) or not path.is_file():
+        raise ValueError("Expected a valid source ID and producer event file")
+    profiles = []
+    rows, _, _ = _scan_file(path, complete_through, freeze, profiles)
+    if not rows:
+        raise ValueError("No eligible subscription opportunities for activity receipt")
+    return activity.receipt(profiles, source_id, complete_through, freeze)
 
+
+class _ReplayInputs(NamedTuple):
+    manifest: dict
+    snapshots: list[Snapshot]
+    profiles: list[activity.Activity]
+    quality: dict
+    activity_summary: dict
+
+
+def _read_replay(
+    root: Path, source_release_id: str, freeze: date, activity_receipt: Path | None
+) -> _ReplayInputs:
+    """Reconcile immutable inputs for both inspection and publication, without writing a release."""
+    supplied = None
+    if activity_receipt is not None:
+        if not activity_receipt.is_file() or activity_receipt.stat().st_size > 4096:
+            raise ValueError("Expected a producer activity receipt of at most 4096 bytes")
+        try:
+            supplied = read_manifest(activity_receipt)
+        except ValueError as exc:
+            raise ValueError("Invalid producer activity receipt manifest") from exc
     source, event_manifest, complete_through = _release_input(root, source_release_id)
-    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze)
+    profiles = []
+    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles)
     _verify_scan(event_manifest, scanned, checksum)
     quality = _feature_quality(snapshots, scanned, freeze, complete_through, CUTOFFS)
+    profiles.sort(key=attrgetter("customer_id", "as_of_date"))
+    if any(
+        (p.customer_id, p.as_of_date, p.active_30d)
+        != (s.customer_id, s.as_of_date, s.active_days_30d)
+        for p, s in zip(profiles, snapshots, strict=True)
+    ):
+        raise ValueError("Activity profiles do not match snapshot keys and counts")
+    expected = activity.receipt(profiles, event_manifest["source_id"], complete_through, freeze)
+    activity_summary = activity.summary(profiles, expected, supplied)
+    return _ReplayInputs(event_manifest, snapshots, profiles, quality, activity_summary)
+
+
+def check_activity_delivery(
+    root: Path, source_release_id: str, freeze: date, activity_receipt: Path
+) -> dict:
+    """Compare a producer receipt without recording a run or publishing artifacts."""
+    if activity_receipt is None:
+        raise ValueError("Activity verification requires a producer receipt")
+    inputs = _read_replay(root, source_release_id, freeze, activity_receipt)
+    return {
+        "source_release_id": source_release_id,
+        "source_type": inputs.manifest["source_type"],
+        "complete_through": inputs.manifest["complete_through"],
+        "freeze": str(freeze),
+        "checked_rows": len(inputs.profiles),
+        "schema_version": inputs.activity_summary["schema_version"],
+        "delivery": inputs.activity_summary["delivery"],
+        "receipt_sha256": inputs.activity_summary["receipt_sha256"],
+    }
+
+
+def prepare_features_from_release(
+    root: Path, source_release_id: str, freeze: date, *, activity_receipt: Path | None = None
+):
+    """Derive and atomically publish features from a previously ingested event release."""
+    from .data import ingest_snapshots
+
+    event_manifest, snapshots, profiles, quality, activity_summary = _read_replay(
+        root, source_release_id, freeze, activity_receipt
+    )
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
@@ -624,7 +705,15 @@ def prepare_features_from_release(root: Path, source_release_id: str, freeze: da
         parquet = staged / "features.parquet"
         pl.DataFrame([r.model_dump() for r in records]).write_parquet(parquet)
         parquet_hash = sha256_file(parquet)
+        activity_file = staged / "activity.parquet"
+        pl.DataFrame(
+            [p.record() for p in profiles], schema_overrides={"recent_change": pl.Float64}
+        ).write_parquet(activity_file)
+        activity_hash = sha256_file(activity_file)
         feature_identity = {
+            "activity_schema": activity.SCHEMA,
+            "activity_implementation_sha256": sha256_file(Path(activity.__file__)),
+            "activity_parquet_sha256": activity_hash,
             "source_release_id": event_manifest["source_release_id"],
             "dataset_sha256": source_manifest["dataset_sha256"],
             "freeze": str(freeze),
@@ -649,16 +738,19 @@ def prepare_features_from_release(root: Path, source_release_id: str, freeze: da
         staged_feature_release = staged / "feature-release"
         staged_feature_release.mkdir()
         parquet.rename(staged_feature_release / "features.parquet")
+        activity_file.rename(staged_feature_release / "activity.parquet")
         _publish_immutable_release(
             staged_feature_release,
             feature_release,
             feature_manifest,
-            {"features.parquet": parquet_hash},
+            {"features.parquet": parquet_hash, "activity.parquet": activity_hash},
             "feature",
         )
     source_manifest = {
         **source_manifest,
         "events": event_manifest,
+        "activity": activity_summary,
+        "activity_parquet_sha256": activity_hash,
         "quality": quality,
         "feature_release_id": feature_release_id,
         "feature_parquet_sha256": parquet_hash,

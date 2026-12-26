@@ -27,16 +27,30 @@ def test_curve_and_queue_use_the_same_mature_prefix(tmp_path):
     rows = sorted(raw, key=lambda row: (-row[1], row[0]))
     quality = client.get("/api/v1/system-status").json()["quality_summary"]
     curve = quality["review_curve"]
-    assert len(curve) == 20
-    for pct, point in zip(range(5, 101, 5), curve, strict=True):
+    exposure = client.get("/api/v1/overview").json()["fee_exposure"]
+    assert len(curve) == len(exposure) == 20
+    for pct, point, totals in zip(range(5, 101, 5), curve, exposure, strict=True):
         count = math.ceil(len(rows) * pct / 100)
         captured = sum(json.loads(row[2])["churn_30d"] for row in rows[:count])
         assert point == {"top_pct": pct, "reviewed": count, "captured": captured}
+        prefix = [(r[1], json.loads(r[2])["monthly_fee"]) for r in rows[:count]]
+        assert totals == pytest.approx(
+            {
+                "top_pct": pct,
+                "reviewed": count,
+                "monthly_fees": math.fsum(f for _, f in prefix),
+                "risk_weighted_fees": math.fsum(p * f for p, f in prefix),
+                "expected_churners": math.fsum(p for p, _ in prefix),
+            },
+            abs=1e-9,
+        )
     assert curve[1]["captured"] == quality["captured_churners"]
     assert curve[1]["reviewed"] == quality["review_capacity"] == 16
     assert curve[-1]["captured"] == quality["test_churned"]
     params = {"top_pct": 10, "model_version": version, "limit": 12}
-    page = client.get("/api/v1/workspace", params={**params, "offset": 12}).json()["risk"]
+    workspace = client.get("/api/v1/workspace", params={**params, "offset": 12}).json()
+    assert workspace["overview"]["fee_exposure"] == exposure
+    page = workspace["risk"]
     assert page["total"] == 16
     assert [row["customer_id"] for row in page["items"]] == [r[0] for r in rows[12:16]]
     assert "churn_30d" not in json.dumps(page)
@@ -62,7 +76,7 @@ def test_equal_scores_at_boundary_use_customer_id_not_insert_order():
             conn.execute("INSERT INTO predictions VALUES ('v',?,'cutoff',0.3)", (rank,))
             conn.execute(
                 "INSERT INTO feature_snapshots VALUES ('v',?,'cutoff',?)",
-                (rank, json.dumps({"churn_30d": int(rank in (2, 20))})),
+                (rank, json.dumps({"churn_30d": int(rank in (2, 20)), "monthly_fee": rank})),
             )
         metrics = dict(
             rows=20,
@@ -73,8 +87,18 @@ def test_equal_scores_at_boundary_use_customer_id_not_insert_order():
             precision_at_10pct=0.5,
             recall_at_10pct=0.5,
         )
-        points = review_curve(conn, {"model_version": "v", "score_cutoff": "cutoff"}, metrics, 2)
+        manifest = {"model_version": "v", "score_cutoff": "cutoff"}
+        exposure = []
+        points = review_curve(conn, manifest, metrics, 2, exposure=exposure)
+        # Exchange outcomes at tied ranks, preserving decile and cohort reconciliation.
+        conn.execute(
+            "UPDATE feature_snapshots SET snapshot=json_set(snapshot,'$.churn_30d',1-json_extract(snapshot,'$.churn_30d')) WHERE customer_id IN (1,2)"
+        )
+        changed = []
+        new_points = review_curve(conn, manifest, metrics, 2, exposure=changed)
     assert [p.captured for p in points] == [0, *([1] * 18), 2]
+    assert points != new_points and exposure == changed
+    assert exposure[1].monthly_fees == 3 and exposure[1].risk_weighted_fees == pytest.approx(0.9)
 
 
 def test_review_link_cannot_silently_follow_a_different_release(publication):
