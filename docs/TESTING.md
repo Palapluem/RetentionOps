@@ -1,0 +1,140 @@
+# Testing strategy
+
+| Boundary | Evidence required |
+|---|---|
+| Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
+| Time | Negative fixtures for future event/availability, immature label, unavailable prior-cohort label |
+| Training | Explicit calendar cohorts, both classes, scaler fitted on train, fixed baseline comparison, validation-label changes may change candidate/config while holdout-label changes cannot |
+| Artifact/lineage | Model/data/code/config/dependency identity; checksum corruption rejected; serialized model scores reconcile |
+| Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
+| API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected LightGBM consistency, bounds, stable risk sort/pagination, no mixed active version |
+| Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
+| User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
+| Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
+| Interruption | Confirm a killed test child leaves a recorded start, then roll it out of the latest ten without losing the count, mutating storage or changing the active scores. [ROP-021 drill](evidence/ROP-021_2026-12-25.md) |
+| Engineering | Ruff, pinned hashed install, dependency audit, tracked-file hygiene, HTTP smoke, clean checkout |
+| Containers | Empty API/web startup → failed intake still visible → synthetic pipeline → shared-volume readiness; CI records actual result |
+| Cloud adapter | Fake-client tests cover create-only GCS uploads, hashes/generations, replay, schema, load-job retry/conflict, exact row/hash/key/lineage reconciliation, partition-pruned queries and byte limits |
+| Real cloud | Object generations/job IDs, IAM denial, location compatibility, cost, warehouse reconciliation and recovery; not executed |
+
+Run `bash scripts/local_smoke.sh` in the project venv. Set `RETENTIONOPS_ROOT` to a temporary
+directory to isolate the generated snapshot and event outputs. The default is the working
+directory. `pip-audit` needs network access to its advisory service. The tracked-file guard
+covers forbidden paths and selected credential patterns.
+
+For the [contract checkpoint](evidence/ROP-025_2026-12-26.md), run
+`python -m pytest -q tests/test_{data,events,source_contract,cloud,http_contract,contract_export}.py`
+in Bash. Regenerate the API, TypeScript and source schemas with `python scripts/export_contracts.py`.
+Review intentional changes before checking for drift. Policy and feature files are compared
+with actual synthetic releases; the exporter does not overwrite them.
+
+Use tests for behavior and failure boundaries. Do not encode arbitrary target accuracy for
+synthetic data. Do not treat metadata validation as an independent raw-event leakage audit.
+Use fixed source cohorts for reproducibility and never tune parameters to improve the test
+cohort. Test commands and observed timestamps belong in docs/evidence; cloud results remain
+unverified until actually executed.
+
+The integrated local checkpoint is recorded in
+[System workspace evidence](evidence/SYSTEM_WORKSPACE_2026-11-07.md). Service liveness is
+independent of score readiness so the operational UI can show a first failed source run.
+
+## Local scale probe
+
+On macOS or Linux, activate the installed project environment. Run each size separately:
+
+```bash
+python -m pytest -q tests/test_scale.py
+for n in 650 2000 5000; do python scripts/measure_scale.py --customers "$n"; done
+python scripts/measure_scale.py --mode all --customers 5000 --samples 7
+```
+
+The probe writes a JSON report to stdout, not to the demo root. Each invocation starts one
+CLI child in a temporary directory. `events` generates subscription events; `all` is the
+legacy snapshot path. Limits: 50–10,000 customers and 1–100 timed samples per endpoint.
+CLI wall time includes process startup. Peak RSS is reported separately for the CLI child
+and the parent running the in-process API checks. Do not add the two peaks.
+
+After one warm-up per endpoint, the probe times System and a model-pinned workspace page.
+It checks readiness, artifact state, cohort and queue totals, and the first page against
+SQLite. These are TestClient timings, not network latency. When comparing two revisions,
+use the same probe, inputs, runtime and locks with each checkout's own Python interpreter.
+Compare the event, dataset, Parquet, publication and evaluation hashes as applicable. Model
+IDs include implementation changes and need not match across revisions. Repeat runs rather
+than treating a single timing or RSS value as a CI threshold.
+[Measurements, concurrency and limits](evidence/ROP-027_2026-12-26.md).
+
+## Concurrent HTTP reads
+
+Use the full Python 3.11 environment on macOS or Linux, not the serving-only environment.
+Run one probe at a time. To compare revisions, invoke this same script with each checkout's
+own editable-install interpreter. Keep inputs and runtime versions fixed.
+
+```bash
+python -m pytest -q tests/test_admission.py tests/test_concurrency.py tests/test_activation.py
+for r in 1 4 8; do
+  python scripts/measure_concurrency.py --customers 5000 --readers "$r" --rounds "$((104 / r))"
+done
+python scripts/measure_concurrency.py --customers 5000 --readers 8 --rounds 250
+```
+
+Each invocation builds an isolated synthetic event publication, starts Uvicorn on an
+OS-assigned loopback port and runs clients in a separate process. Each client warms its
+connection once. After a shared start, each issues its next request when the previous one
+finishes. Clients rotate through the model-pinned top 20% in pages of 100, checking each ID
+and score against SQLite. A mismatched page, HTTP error or timeout fails the run.
+
+`--rounds` is per reader. Use at least 100 total timed reads for descriptive P99. Nearest-rank
+latencies include HTTP and JSON decoding. Throughput includes client-side checks. CPU includes
+warm-ups; peak RSS covers the server process, not the CLI or client. These are closed-loop
+measurements, not a fixed arrival rate or a guarantee about the web proxy. Limits: 50–10,000
+customers, 1–16 readers, 1–500 rounds. [First measurements](evidence/ROP-028_2026-12-26.md).
+
+The probe fails on any HTTP error. Use `tests/test_admission.py` instead to exercise capacity
+rejection and wait expiry deterministically. A held scan cannot block liveness or job history.
+Expired and rejected requests must not run later. Only capacity errors carry `Retry-After`.
+[Audit and live proxy checks](evidence/ROP-029_2026-12-26.md).
+
+## Source attempt and retry drill
+
+Run `python -m pytest -q tests/test_run_interruptions.py tests/test_source_retry_http.py`.
+The retry tests run the CLI in a subprocess and start Uvicorn on an ephemeral loopback port.
+SQLite triggers in the temporary root skip the success update after generation or intake.
+Check that the CLI refuses success, preserves the output and records the next attempt
+separately. The HTTP checks compare the active scores across failure and replay.
+[Reproduction and results](evidence/ROP-023_2026-12-26.md).
+
+CI verifies the event publication over HTTP before auditing the Python locks. Once the audit
+tools are installed, both audit steps run even if a prior check failed, unless the run is
+cancelled. Either audit can fail the Python job. A passing cloud lock does not clear a finding
+in the default lock.
+
+## Capacity and queue drill
+
+Run `python -m pytest tests/test_review_queue.py` and, after the production web build,
+`npm --prefix apps/web run test:e2e -- tests/review.spec.ts --retries=0`. Check the two
+rapid slider inputs without waiting between them, deep links, keyboard pagination, detail
+focus and mismatched replies. Keep the serialized AI input allowlist in `tests/test_local_ai.py`
+independent of the System schema. The container job checks the first queue page through the
+proxy before a switch, a 409 after the switch and equality after a verified restore. For a
+manual run use the [release-switch procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
+See [ROP-020 evidence](evidence/ROP-020_2026-12-25.md).
+
+## Optional native model drill
+
+Follow [README verification](../README.md#verify) through the web build and Chromium install.
+Start the [local model](../README.md#optional-local-ai-insight-no-api-key) with cloud disabled.
+From the repository root with the Python environment active, run:
+
+```bash
+npm --prefix apps/web run test:ai:local
+```
+
+The test uses a new temporary 150-customer event publication and the production web build
+on loopback. It checks for no automatic request, a single bodyless POST on click, matching
+model/source/cutoff, bounded observations and focus at the selected evidence. It expects a
+real model response, not a particular choice of ID. The live suite disables traces and
+refuses to run under CI. Normal `test:e2e` runs without Ollama. See the [separate 650-row
+release-switch exercise](evidence/ROP-019_2026-12-25.md).
+The optional Google SDK packages use a separate hash lock. CI audits it, and fake-client tests
+require no credentials. They validate request construction and protocol handling only; they do
+not establish Google Cloud integration.

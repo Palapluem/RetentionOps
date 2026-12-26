@@ -1,0 +1,202 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    name: Python quality and synthetic E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements-api.lock
+            requirements-cloud.lock
+      - name: Isolate the training and audit tools from runner packages
+        run: |
+          python -m venv "$RUNNER_TEMP/quality"
+          echo "$RUNNER_TEMP/quality/bin" >> "$GITHUB_PATH"
+      - name: Install Python dependencies and audit tooling
+        id: install_tools
+        run: python -m pip install --require-hashes -r requirements.lock
+      - run: python -m pip check
+      - run: python -I scripts/check_python_inventory.py requirements.lock
+      - run: python -m pip install --require-hashes -r requirements-cloud.lock
+      - run: python -m pip install --no-deps --no-build-isolation -e .
+      - run: python -m pip check
+      - run: python -I scripts/check_python_inventory.py requirements.lock requirements-cloud.lock --project pyproject.toml
+      - run: bash scripts/local_smoke.sh
+      - name: Verify concurrent workspace pages over loopback
+        run: python scripts/measure_concurrency.py --customers 650 --readers 4 --rounds 2
+      - name: Verify generated wire contracts
+        run: |
+          python scripts/export_contracts.py
+          git diff --exit-code -- contracts apps/web/lib/schema.d.ts
+      - name: Install isolated serving environment
+        id: install_api
+        run: |
+          python -m venv "$RUNNER_TEMP/api"
+          "$RUNNER_TEMP/api/bin/python" -m pip install --only-binary=:all: --require-hashes -r requirements-api.lock
+          "$RUNNER_TEMP/api/bin/python" -m pip check
+      - name: Verify the installed API matches its entire lock
+        run: '"$RUNNER_TEMP/api/bin/python" -I scripts/check_python_inventory.py requirements-api.lock'
+      - name: Verify isolated API over HTTP
+        run: |
+          PYTHONPATH=src "$RUNNER_TEMP/api/bin/python" -m uvicorn retentionops.api:app --host 127.0.0.1 --port 8000 &
+          api_pid=$!
+          trap 'kill "$api_pid"' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused --max-time 15 --fail http://127.0.0.1:8000/ready
+          python - <<'PY'
+          import json, urllib.request
+          def get(path):
+              with urllib.request.urlopen('http://127.0.0.1:8000' + path, timeout=10) as response:
+                  return json.load(response)
+          status = get('/api/v1/system-status')
+          risk = get('/api/v1/risk?limit=5')
+          assert status['publication_state'] == 'ready'
+          assert status['quality_summary']['source_kind'] == 'event_derived'
+          assert get('/ready')['model_version'] == status['active_release']['model_version'] == risk['model_version']
+          assert risk['total'] == status['scored_customers'] and len(risk['items']) == 5
+          PY
+      # Every lock is blocking, even when another check has failed.
+      - name: Audit default Python lock
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: python -m pip_audit -r requirements.lock --require-hashes --disable-pip --strict
+      - name: Audit serving Python lock
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: python -m pip_audit -r requirements-api.lock --require-hashes --disable-pip --strict
+      - name: Audit installed serving environment including bootstrap packages
+        if: ${{ !cancelled() && steps.install_api.outcome == 'success' }}
+        run: |
+          packages=$("$RUNNER_TEMP/api/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+          python -m pip_audit --path "$packages" --strict
+      - name: Audit optional cloud lock
+        if: ${{ !cancelled() && steps.install_tools.outcome == 'success' }}
+        run: python -m pip_audit -r requirements-cloud.lock --require-hashes --disable-pip --strict
+  container:
+    name: Container synthetic E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker compose up --build --wait api web
+      - name: Verify installed packages in the actual API image
+        run: docker compose exec -T api python -I - requirements-api.lock < scripts/check_python_inventory.py
+      - name: Verify the serving image excludes training dependencies
+        run: |
+          docker compose exec -T api python - <<'PY'
+          from importlib.util import find_spec
+          for name in ('lightgbm', 'sklearn', 'joblib', 'numpy', 'scipy', 'polars', 'pytest', 'httpx2', 'pip_audit'):
+              assert find_spec(name) is None, name
+          PY
+      - name: Verify the first failed source intake remains observable
+        run: |
+          if docker compose run --rm --build pipeline retentionops ingest-events --root /workspace --input /workspace/missing.jsonl --source-id missing-source --complete-through 2026-11-03; then
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+          with urllib.request.urlopen('http://127.0.0.1:3000/api/retention/system-status') as response:
+              state = json.load(response)
+          assert state['publication_state'] == 'empty'
+          assert state['runs'][0]['mode'] == 'source-intake'
+          assert state['runs'][0]['state'] == 'failed'
+          try:
+              urllib.request.urlopen('http://127.0.0.1:8000/ready')
+          except urllib.error.HTTPError as error:
+              assert error.code == 503
+          else:
+              raise AssertionError('An empty system must not be ready for scores')
+          PY
+      - name: Verify installed packages in the actual pipeline image
+        run: docker compose run --rm --no-deps -T pipeline python -I - requirements.lock --project pyproject.toml < scripts/check_python_inventory.py
+      - run: docker compose run --rm pipeline
+      - run: curl --fail http://127.0.0.1:8000/ready
+      - name: Verify failed and successful restores through the web proxy
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, urllib.error, urllib.request
+          def read(path):
+              with urllib.request.urlopen('http://127.0.0.1:3000/api/retention/' + path, timeout=10) as response:
+                  return json.load(response)
+          def run(*args):
+              return subprocess.run(['docker', 'compose', 'run', '--rm', '-T', 'pipeline',
+                                     'retentionops', *args, '--root', '/workspace'], stdout=subprocess.PIPE)
+          first = read('workspace?limit=1')['overview']
+          queue = 'workspace?top_pct=10&model_version=' + first['model_version']
+          original = read(queue)['risk']
+          assert original['total'] == first['review_capacity']
+          curve = read('system-status')['quality_summary']['review_curve']
+          assert next(p for p in curve if p['top_pct'] == 10) == {
+              'top_pct': 10, 'reviewed': original['total'], 'captured': first['captured_churners']}
+          run('all', '--customers', '100', '--seed', '2').check_returncode()
+          second = read('workspace?limit=1')['overview']
+          assert first['model_version'] != second['model_version']
+          try:
+              read(queue)
+          except urllib.error.HTTPError as error:
+              assert error.code == 409
+          else:
+              raise AssertionError('A stale review link must not serve a different queue')
+          restore = ('restore-release', '--model-version', first['model_version'], '--expected-active')
+          assert run(*restore, first['model_version']).returncode == 1
+          assert read('workspace?limit=1')['overview'] == second
+          run(*restore, second['model_version']).check_returncode()
+          assert read('workspace?limit=1')['overview'] == first
+          assert read(queue)['risk'] == original
+          state = read('system-status')
+          assert state['model_artifact_state'] == 'verified'
+          assert [(r['mode'], r['state']) for r in state['runs'][:2]] == [
+              ('restore-release', 'succeeded'), ('restore-release', 'failed')]
+          PY
+      - if: always()
+        run: docker compose logs api
+      - if: always()
+        run: docker compose down --volumes
+  frontend:
+    name: Analyst workspace and browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: python -m pip install --require-hashes -r requirements.lock
+      - run: python -m pip install --no-deps --no-build-isolation -e .
+      - run: npm ci
+        working-directory: apps/web
+      - run: npm run lint && npm run typecheck && npm audit --audit-level=moderate
+        working-directory: apps/web
+      - run: npm run build
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: npm run test:e2e
+        working-directory: apps/web

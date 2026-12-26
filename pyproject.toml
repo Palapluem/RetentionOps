@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=78,<85", "wheel>=0.45,<1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "retentionops"
+version = "0.1.0.dev1"
+description = "A local-testable customer churn intelligence platform"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "numpy>=1.26,<3",
+  "scikit-learn>=1.5,<2",
+  "lightgbm>=4.7,<5",
+  "joblib>=1.4,<2",
+  "pydantic>=2.9,<3",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+  "polars>=1.30,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<10", "httpx2>=2.0,<3", "ruff>=0.9,<1", "pip-audit>=2.9,<3",
+  "setuptools>=78,<85", "wheel>=0.45,<1",
+]
+cloud = ["google-cloud-storage>=3.17,<4", "google-cloud-bigquery>=3.47,<4"]
+
+[project.scripts]
+retentionops = "retentionops.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+retentionops = ["dashboard.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["RetentionOps_Execution_Kit_2026-11-04"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
