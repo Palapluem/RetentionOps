@@ -3,6 +3,10 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 26, ROP-031: the [offline ensemble comparison](evidence/ROP-031_2026-12-26.md)
+did not justify adopting the challenger. The combined review tree retains the ROP-030
+training proposal. Verify actual-target CI and human approval independently of the ML result.
+
 December 26, ROP-030 review candidate: [paired ML and dependency checks](evidence/ROP-030_2026-12-26.md)
 and [local AI boundary review](evidence/ROP-030_AGENT_SECURITY_2026-12-26.md).
 The new lock omits LightGBM. Older PRs still contain it. Require explicit owner acceptance of

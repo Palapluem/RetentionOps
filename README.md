@@ -226,6 +226,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+To compare the selected model with Logistic Regression and a 3:1 soft vote, run
+`python scripts/compare_ensemble.py`. This generates two disposable smoke examples. The
+[full paired study](docs/evidence/ROP-031_2026-12-26.md) did not establish a clear gain over
+Logistic Regression alone. The challenger never writes to the serving store or changes the trainer.
+
 To measure a larger synthetic run without changing your current publication, use
 `python scripts/measure_scale.py --customers 2000`. The [scale probe](docs/TESTING.md#local-scale-probe)
 reports CLI time, peak memory and verified API read timings. See [results and limits](docs/evidence/ROP-027_2026-12-26.md).
