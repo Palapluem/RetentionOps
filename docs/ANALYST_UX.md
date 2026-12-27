@@ -86,6 +86,22 @@ shows signed changes from the training reference for one subscriber. Compare the
 with the observed inputs below them. Neither view establishes what would happen if a
 customer changed that feature. Missing historical explanations are not reconstructed.
 
+## Input shifts
+
+A [System warning](evidence/rop-037-system.png) can refer to the published inputs while a
+separate notice reports a failed attempt. **Compare input distributions** opens the published
+version at **Data & model → Input shifts**. If the version has changed, the API returns 409
+and the page asks you to check System again. The ordinary `/status` link opens the current version.
+
+Read [the comparison](evidence/rop-037-shifts.png) across each row. Eligible rows compare
+with the average training month. Input distances compare with all eligible training rows.
+A marker and **Review** text identify the threshold without relying on color. **Compare
+ranges** starts on the first flagged input when one exists. Switch inputs to see counts and
+shares for each bin. Focus the table with Tab and scroll with arrow keys on a [phone](evidence/rop-037-mobile.png).
+Missing evidence, too few rows and failed reconciliation are separate states. The UI checks
+cutoffs, support, totals, fixed edges, distances and decisions against the generated policy.
+No request for inference follows a change of input. [What to investigate](OPERATIONS.md#investigate-input-shifts).
+
 ## Evidence and exceptions
 
 System uses its own read so it can show a failed first attempt without any active model.

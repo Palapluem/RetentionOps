@@ -1,0 +1,249 @@
+{
+  "$defs": {
+    "FeatureShift": {
+      "additionalProperties": false,
+      "properties": {
+        "feature": {
+          "enum": [
+            "active_days_30d",
+            "payment_failures_90d",
+            "tenure_months",
+            "monthly_fee",
+            "auto_renew"
+          ],
+          "title": "Feature",
+          "type": "string"
+        },
+        "edges": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Edges",
+          "type": "array"
+        },
+        "reference_counts": {
+          "items": {
+            "maximum": 22200000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Reference Counts",
+          "type": "array"
+        },
+        "observed_counts": {
+          "items": {
+            "maximum": 22200000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 6,
+          "minItems": 2,
+          "title": "Observed Counts",
+          "type": "array"
+        },
+        "distance": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "review": {
+          "title": "Review",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "feature",
+        "edges",
+        "reference_counts",
+        "observed_counts",
+        "distance",
+        "review"
+      ],
+      "title": "FeatureShift",
+      "type": "object"
+    },
+    "InputDrift": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "event-input-drift-v1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "minimum_rows": {
+          "const": 100,
+          "title": "Minimum Rows",
+          "type": "integer"
+        },
+        "review_percent": {
+          "const": 20,
+          "title": "Review Percent",
+          "type": "integer"
+        },
+        "reference": {
+          "items": {
+            "$ref": "#/$defs/MonthSize"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Reference",
+          "type": "array"
+        },
+        "comparisons": {
+          "items": {
+            "$ref": "#/$defs/MonthShift"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Comparisons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "minimum_rows",
+        "review_percent",
+        "reference",
+        "comparisons"
+      ],
+      "title": "InputDrift",
+      "type": "object"
+    },
+    "MonthShift": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "rows": {
+          "maximum": 11100000,
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        },
+        "volume_change": {
+          "anyOf": [
+            {
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Volume Change"
+        },
+        "volume_review": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Volume Review"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/$defs/FeatureShift"
+          },
+          "maxItems": 5,
+          "title": "Features",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cutoff",
+        "rows",
+        "volume_change",
+        "volume_review",
+        "features"
+      ],
+      "title": "MonthShift",
+      "type": "object"
+    },
+    "MonthSize": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "rows": {
+          "maximum": 11100000,
+          "minimum": 0,
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cutoff",
+        "rows"
+      ],
+      "title": "MonthSize",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "source_release_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+      "title": "Source Release Id",
+      "type": "string"
+    },
+    "source_type": {
+      "const": "SYNTHETIC",
+      "title": "Source Type",
+      "type": "string"
+    },
+    "complete_through": {
+      "title": "Complete Through",
+      "type": "string"
+    },
+    "freeze": {
+      "title": "Freeze",
+      "type": "string"
+    },
+    "delivery": {
+      "enum": [
+        "matched",
+        "not_checked"
+      ],
+      "title": "Delivery",
+      "type": "string"
+    },
+    "receipt_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Receipt Sha256"
+    },
+    "input_drift": {
+      "$ref": "#/$defs/InputDrift"
+    }
+  },
+  "required": [
+    "source_release_id",
+    "source_type",
+    "complete_through",
+    "freeze",
+    "delivery",
+    "receipt_sha256",
+    "input_drift"
+  ],
+  "title": "InputInspection",
+  "type": "object"
+}

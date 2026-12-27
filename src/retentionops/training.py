@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import date
 
 import numpy as np
 from sklearn.base import BaseEstimator
@@ -19,7 +20,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from .data import CUTOFFS, FEATURES, Snapshot
+from .data import CUTOFFS, DEFAULT_AS_OF, FEATURES, Snapshot, check_label_deadline
 
 HISTOGRAM_GRID = (
     {
@@ -46,7 +47,9 @@ HISTOGRAM_GRID = (
 )
 
 
-def temporal_split(records: list[Snapshot]) -> dict[str, list[Snapshot]]:
+def temporal_split(
+    records: list[Snapshot], *, freeze: date = DEFAULT_AS_OF
+) -> dict[str, list[Snapshot]]:
     if {r.as_of_date for r in records} != set(CUTOFFS):
         raise ValueError("Expected exactly the four documented temporal cohorts")
     # Stable probability ties must match the customer order used by the serving queue.
@@ -58,11 +61,8 @@ def temporal_split(records: list[Snapshot]) -> dict[str, list[Snapshot]]:
         "validation": [r for r in records if r.as_of_date == CUTOFFS[2]],
         "test": [r for r in records if r.as_of_date == CUTOFFS[3]],
     }
-    for older, newer in (("train", "validation"), ("validation", "test")):
-        if max(r.label_available_at for r in cohorts[older]) > min(
-            r.as_of_date for r in cohorts[newer]
-        ):
-            raise ValueError("Temporal embargo failed: labels unavailable at next cutoff")
+    for row in records:
+        check_label_deadline(row.as_of_date, row.label_available_at, freeze)
     for cutoff in CUTOFFS:
         if {r.churn_30d for r in records if r.as_of_date == cutoff} != {0, 1}:
             raise ValueError(f"Both target classes required at cutoff {cutoff}")
@@ -118,9 +118,9 @@ def evaluate(labels: np.ndarray, probabilities: np.ndarray) -> dict:
 
 
 def train_selected(
-    records: list[Snapshot], seed: int
+    records: list[Snapshot], seed: int, *, freeze: date = DEFAULT_AS_OF
 ) -> tuple[BaseEstimator, dict, list[Snapshot], np.ndarray]:
-    cohorts = temporal_split(records)
+    cohorts = temporal_split(records, freeze=freeze)
     # Histogram fitting and prediction use OpenMP, not an estimator n_jobs option.
     with threadpool_limits(limits=1, user_api="openmp"):
         return _fit_and_evaluate(cohorts, seed)

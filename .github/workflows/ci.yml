@@ -43,7 +43,7 @@ jobs:
       - name: Verify generated wire contracts
         run: |
           python scripts/export_contracts.py
-          git diff --exit-code -- contracts apps/web/lib/schema.d.ts
+          git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/input-drift-policy.json
       - name: Install isolated serving environment
         id: install_api
         run: |
@@ -182,7 +182,7 @@ jobs:
               result = subprocess.run(['retentionops', *args, '--root', '/workspace'], capture_output=True)
               assert result.returncode == expected, result.stderr
               if expected:
-                  assert not result.stdout and b'renewal:' in result.stderr
+                  assert not result.stdout and result.stderr
                   return result.stderr
               return json.loads(result.stdout)
           with tempfile.TemporaryDirectory() as scratch:
@@ -197,12 +197,32 @@ jobs:
               good = receive()
               checked = run('check-source', *good)
               assert checked['delivery'] == 'matched' and checked['checked_rows'] == 600
-              run('run-events', *good)
+              preview = run('inspect-inputs', *good)
+              assert preview['receipt_sha256'] == checked['receipt_sha256']
+              published = run('run-events', *good)
+              assert preview['input_drift'] == published['source']['input_drift']
               lines = original.read_bytes().splitlines(keepends=True)
               lines.remove(next(line for line in lines if json.loads(line)['kind'] == 'renewal'))
               delivery.write_bytes(b''.join(lines))
               bad = receive()
-              assert run('check-source', *bad, expected=1) == run('run-events', *bad, expected=1)
+              error = run('check-source', *bad, expected=1)
+              assert b'renewal:' in error
+              assert run('inspect-inputs', *bad, expected=1) == error
+              assert run('run-events', *bad, expected=1) == error
+              # A separate producer export matches in transit but violates June's deadline.
+              rows = [json.loads(line) for line in original.read_bytes().splitlines()]
+              june = next(r for r in rows if r['kind'] == 'renewal' and r['expiry_date'] == '2026-06-30')
+              late = Path(scratch) / 'late'
+              late.write_bytes(original.read_bytes() + json.dumps(dict(june, revision=2,
+                               deleted=True, available_at='2026-08-01')).encode() + b'\n')
+              receipt = Path(scratch) / 'late-receipt'
+              receipt.write_text(json.dumps(run('source-receipt', '--input', late, *scope)))
+              delivery.write_bytes(late.read_bytes())
+              matched = receive()
+              assert run('check-source', *matched)['delivery'] == 'matched'
+              error = run('inspect-inputs', *matched, expected=1)
+              assert b'2026-06-30' in error and b'2026-07-31' in error
+              assert run('run-events', *matched, expected=1) == error
           PY
           python3 - <<'PY'
           import json, urllib.request
@@ -210,7 +230,10 @@ jobs:
               workspace = json.load(response)
           status = workspace['status']
           active = status['source_delivery']
-          failed, intake, published = status['runs'][:3]
+          late, late_intake, failed, intake, published = status['runs'][:5]
+          assert late['error_type'] == 'LabelEmbargoError' and late['state'] == 'failed'
+          assert late['source_failure'] is None and late['activity_failure'] is None
+          assert late_intake['mode'] == 'source-intake' and late_intake['state'] == 'succeeded'
           assert [r['mode'] for r in (failed, intake, published)] == ['event-source', 'source-intake', 'event-source']
           assert failed['state'] == 'failed' and failed['activity_failure'] is None
           diagnostic = failed['source_failure']
@@ -219,6 +242,9 @@ jobs:
           assert [row['feed'] for row in diagnostic['differences']] == ['renewal'] and not diagnostic['cutoffs']
           assert workspace['risk']['model_version'] == published['model_version'] == status['model_version']
           assert workspace['risk']['total'] == 150
+          drift = status['input_drift']
+          assert [r['rows'] for r in drift['reference']] == [150, 150]
+          assert [len(r['features']) for r in drift['comparisons']] == [5, 5]
           PY
       - if: always()
         run: docker compose logs api

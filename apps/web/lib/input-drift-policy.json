@@ -1,0 +1,42 @@
+{
+  "schema_version": "event-input-drift-v1",
+  "minimum_rows": 100,
+  "review_percent": 20,
+  "cutoffs": [
+    "2026-06-30",
+    "2026-07-31",
+    "2026-08-31",
+    "2026-09-30"
+  ],
+  "edges": {
+    "active_days_30d": [
+      1,
+      8,
+      15,
+      22
+    ],
+    "payment_failures_90d": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "tenure_months": [
+      3,
+      6,
+      12,
+      24,
+      48
+    ],
+    "monthly_fee": [
+      100,
+      150,
+      200,
+      250,
+      300
+    ],
+    "auto_renew": [
+      1
+    ]
+  }
+}

@@ -1,11 +1,10 @@
 """Operator-only inspection and rollback of materialized local publications."""
 
-import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from .data import canonical_hash
+from .data import canonical_hash, read_manifest
 from .publication import Publication, verified_publication
 from .runs import tracked_run
 from .storage import activate, pinned_manifest, read_connection
@@ -35,7 +34,7 @@ def _inspect(root: Path, conn: sqlite3.Connection, version: str) -> tuple[Public
     try:
         if path.is_symlink() or not path.is_file():
             return None, "manifest_unavailable"
-        if canonical_hash(json.loads(path.read_text())) != canonical_hash(manifest):
+        if canonical_hash(read_manifest(path)) != canonical_hash(manifest):
             return None, "manifest_mismatch"
     except (OSError, ValueError):
         return None, "manifest_unavailable"

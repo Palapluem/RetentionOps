@@ -13,6 +13,7 @@ import {
   shortDate,
   timestamp,
 } from "../lib/data";
+import { DriftNotice } from "./input-drift";
 import { InsightPanel } from "./insight-panel";
 import { ReviewCurve } from "./review-curve";
 import { Frame, RunHistoryTable, UnfinishedNotice } from "./workspace";
@@ -331,6 +332,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
   const empty = data.publication_state === "empty";
   const quality = data.publication_state === "ready" ? data.quality_summary : null;
   const latest = data.runs[0];
+  const embargo = latest?.state === "failed" && latest.error_type === "LabelEmbargoError";
   const sourceMismatch = latest?.error_type === "SourceDeliveryMismatch";
   const mismatch =
     latest?.state === "failed" &&
@@ -365,13 +367,17 @@ function SystemContent({ refresh }: { refresh: () => void }) {
               ? "Check the active publication"
               : data.unfinished
                 ? "Check the pipeline before publishing"
-                : mismatch
-                  ? "Check the delivery before publishing"
-                  : "Publish the first local release"}
+                : embargo
+                  ? "Check label timing before publishing"
+                  : mismatch
+                    ? "Check the delivery before publishing"
+                    : "Publish the first local release"}
           </h2>
           <p>{empty ? "No active scored source" : data.message}</p>
           {empty && data.unfinished ? (
             <p>Confirm the previous process has stopped before starting another pipeline.</p>
+          ) : empty && embargo ? (
+            <p>Review when each renewal correction became available before replaying the source.</p>
           ) : empty && mismatch ? (
             <p>Keep the original producer receipt. Check the received source before replaying.</p>
           ) : (
@@ -392,6 +398,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           {quality
             ? "The latest attempt failed. The previous successful release remains active."
             : "The latest attempt failed. Check the pipeline history before retrying."}{" "}
+          {embargo && "A label missed its monthly deadline. "}
           {mismatch && (
             <>
               {sourceMismatch
@@ -410,6 +417,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           before restoring this release.
         </p>
       )}
+      <DriftNotice data={data} />
       {quality && <ReviewCurve quality={quality} />}
       <div className={quality ? "analysis-row" : "panel"}>
         {quality && <CohortEvidence quality={quality} />}

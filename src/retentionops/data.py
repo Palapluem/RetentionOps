@@ -23,6 +23,26 @@ CUTOFFS = (date(2026, 6, 30), date(2026, 7, 31), date(2026, 8, 31), date(2026, 9
 LABEL_HORIZON_DAYS = 30
 DEFAULT_AS_OF = date(2026, 11, 3)
 SEED = 342
+_NEXT_CUTOFF = dict(zip(CUTOFFS[:-1], CUTOFFS[1:], strict=True))
+
+
+class LabelEmbargoError(ValueError):
+    """A renewal correction became available too late for its cohort."""
+
+
+def _check_label_horizon(cutoff: date, available: date) -> None:
+    if (available - cutoff).days < LABEL_HORIZON_DAYS:
+        raise ValueError("Invalid label horizon")
+
+
+def check_label_deadline(cutoff: date, available: date, freeze: date) -> None:
+    _check_label_horizon(cutoff, available)
+    # Pooling the training months must never extend the first month's deadline.
+    deadline = min(_NEXT_CUTOFF.get(cutoff, freeze), freeze)
+    if available > deadline:
+        raise LabelEmbargoError(
+            f"Temporal embargo failed for {cutoff}: labels required by {deadline}"
+        )
 
 
 class Snapshot(BaseModel):
@@ -45,8 +65,7 @@ class Snapshot(BaseModel):
     def temporal_contract(self) -> Snapshot:
         if not self.feature_max_event_at <= self.source_max_available_at <= self.as_of_date:
             raise ValueError("Future feature event or availability beyond cutoff")
-        if (self.label_available_at - self.as_of_date).days < LABEL_HORIZON_DAYS:
-            raise ValueError("Invalid label horizon")
+        _check_label_horizon(self.as_of_date, self.label_available_at)
         return self
 
 
@@ -57,6 +76,9 @@ def sha256_file(path: Path) -> str:
 
 def canonical_hash(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+FEATURE_SCHEMA_SHA256 = canonical_hash({"features": FEATURES, "schema": 1})
 
 
 def _unique_fields(pairs):

@@ -11,7 +11,10 @@ flowchart LR
   F --> C
   C -->|Read-only check| D[Report match or differences, no attempt]
   C -->|Replay mismatch| B[Fail attempt, retain active release]
-  C -->|Matched or explicitly unchecked| Q[(Immutable CSV / typed Parquet feature release)]
+  C -->|Matched or unchecked| L{Monthly labels on time?}
+  L -->|Late on replay| B
+  L -->|Inspect only| N[Report eligible rows and input shifts, no attempt]
+  L -->|Replay| Q[(Immutable CSV / typed Parquet feature release)]
   Q -->|Activity windows only| W[Diagnostics and offline study, no promotion]
   Q -->|Five approved inputs| T[Train-only Logistic Regression + bounded histogram boosting candidates]
   T --> E[Validation-only selection, then frozen test evaluation]
@@ -38,7 +41,14 @@ The scanner keeps two hashes and counts per nonempty customer/feed group and dis
 partial results before regrouping interleaved customers. Matched summaries are covered by
 the source manifest hash. A failed comparison belongs to its attempt in `source_failures`,
 not the current model. Corrupt optional details are omitted on read; corrupt publication
-evidence blocks score reads. `training.py` owns train-only fitting and validation-only selection.
+evidence blocks score reads.
+
+`drift.py` counts fixed bins for the five inputs without importing a trainer. Inspection and
+replay each enforce the monthly deadlines in `data.py` and compute their own report. The
+release identity covers the replay report. During each publication check, `integrity.py`
+rebuilds it in the ordered SQLite feature scan, using fixed-size counters. A difference
+from training is advisory; a difference from the stored report blocks verification.
+`training.py` owns train-only fitting and validation-only selection.
 `explain.py` evaluates coalitions during publication. `attribution.py` checks persisted
 contributions without importing the estimator or training libraries; `integrity.py` computes
 fee exposure during the ranked capture scan. `apps/web/lib/campaign.ts` applies assumptions.

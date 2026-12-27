@@ -36,6 +36,13 @@ availability date ≤ cutoff and label availability ≤ explicit evaluation free
 metadata on generated snapshots. The separate [event path](EVENT_CONTRACT.md) computes
 lookback windows and handles revisions; the supplied snapshot values do not prove either.
 
+Intake alone does not authorize fitting. The [feature contract](../contracts/feature_contract.json)
+lists the next monthly deadline for each older cutoff. On both paths, fitting and publication
+verification require `cutoff + 30 days ≤ label_available_at ≤ min(next cutoff, freeze)`.
+September has no successor, so its upper bound is the freeze. June cannot use July's
+later deadline just because the trainer pools both months. A correct feature list also
+requires the matching ordered schema hash and an explicit synthetic-only performance disclaimer.
+
 Synthetic label: a seeded probabilistic draw from the documented generator, representing
 simulated churn within 30 days of cutoff. It is not a KKBox label, a no-activity rule or a
 real observed renewal failure. Repeated customers are independent simulated monthly

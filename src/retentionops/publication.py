@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .data import CUTOFFS
 from .delivery import CutoffTotals, DeliveryDiagnostic
+from .drift import InputDrift
 from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
 from .source_delivery import EVENT_SCHEMA, SourceDelivery, SourceDiagnostic, covers_windows
 
@@ -156,6 +157,7 @@ class ModelStatus(Contract):
     quality: dict[str, int | str]
     activity: ActivitySummary | None
     source_delivery: SourceDelivery | None = None
+    input_drift: InputDrift | None = None
     mean_abs_shap: dict[str, float] | None
     features: list[str]
     limitations: list[str]
@@ -282,6 +284,7 @@ def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
         model_version=manifest["model_version"],
         activity=activity,
         source_delivery=delivery,
+        input_drift=manifest["source"].get("input_drift"),
         mean_abs_shap=facts.mean_abs_shap,
         model_family=selection.get("selected_model_family", "logistic_regression"),
         selected_candidate=candidate,

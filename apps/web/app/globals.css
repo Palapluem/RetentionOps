@@ -344,6 +344,11 @@ footer {
   margin-bottom: 18px;
   font-size: 14px;
 }
+.input-advisory {
+  background: var(--wash);
+  color: var(--deep);
+  border-color: var(--accent);
+}
 .unfinished summary {
   color: inherit;
 }
@@ -791,6 +796,99 @@ footer {
   font-size: 14px;
   line-height: 1.8;
   color: var(--text);
+}
+/* Input distances and the distribution behind one selected measure share the same time axis. */
+.shift-comparison,
+.shift-support {
+  margin-top: 16px;
+}
+.shift-support {
+  font-size: 14px;
+  max-width: 82ch;
+}
+.shift-comparison :where(th, td) {
+  padding: 10px 8px;
+  text-align: right;
+}
+.shift-comparison :where(th:first-child) {
+  text-align: left;
+  white-space: normal;
+}
+.input-buckets :where(th:first-child) {
+  white-space: nowrap;
+}
+.shift-comparison :where(.flagged) {
+  color: var(--warning);
+  background: var(--attention);
+  font-weight: 620;
+}
+.shift-meter {
+  position: relative;
+  display: inline-block;
+  margin-right: 8px;
+  width: clamp(48px, 5vw, 72px);
+  height: 7px;
+  background: var(--rule);
+  vertical-align: middle;
+}
+.shift-meter span {
+  display: block;
+  height: 100%;
+  background: var(--trace);
+}
+:where(.flagged) .shift-meter span {
+  background: var(--warning);
+}
+.shift-meter i {
+  position: absolute;
+  inset-block: -3px;
+  border-left: 1px solid var(--ink);
+}
+.input-buckets label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.input-buckets select {
+  color: var(--text);
+  max-width: 100%;
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--handle);
+  border-radius: 6px;
+  min-height: 38px;
+  padding-inline: 8px;
+  font-weight: 480;
+}
+@media (max-width: 540px) {
+  .shift-comparison :where(th, td) {
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  .shift-meter {
+    display: block;
+    margin: 4px 0 5px auto;
+    width: 62px;
+  }
+  .input-buckets :where(th, td) {
+    white-space: normal;
+    padding-inline: 3px;
+  }
+  .input-buckets :where(thead) {
+    line-height: 1.3;
+  }
+  .input-buckets :where(small) {
+    white-space: nowrap;
+  }
+  .input-buckets select {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 /* Comparisons use right-aligned figures. Only the table, never the page, scrolls. */
 .table-scroll {

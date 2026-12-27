@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .attribution import attribution_hash
-from .data import Snapshot
+from .data import Snapshot, parse_source_object
 from .integrity import encoded_features
 from .publication import Publication, verified_publication
 
@@ -236,7 +236,10 @@ def pinned_manifest(conn: sqlite3.Connection, version: str) -> dict | None:
 
 
 def _checked_manifest(version: str, encoded: str) -> dict:
-    manifest = json.loads(encoded)
+    try:
+        manifest = parse_source_object(encoded)
+    except RecursionError as exc:
+        raise ValueError("Invalid publication manifest") from exc
     if manifest["model_version"] != version:
         raise ValueError("Stored manifest belongs to a different release")
     return manifest

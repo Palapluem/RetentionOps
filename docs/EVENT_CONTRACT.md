@@ -11,7 +11,10 @@ available by the cutoff date (inclusive). Churn means no renewal event for that 
 `[expiry, expiry + 30 days]`. Source completeness and evaluation freeze must cover that
 interval. Labels use the latest revisions available at freeze; a late outcome correction
 that adds, removes or changes a qualifying renewal advances label availability. It cannot
-silently enter an earlier training cohort.
+silently enter an earlier training cohort. The [monthly deadlines](ML_EVALUATION.md)
+apply even between two training months. Producer and consumer can agree perfectly about
+a late correction. Only input inspection and replay enforce the deadlines before staging;
+a receipt-only match does not assert training eligibility.
 The declared completeness watermark must cover the evaluation freeze itself; a mature
 horizon alone cannot establish whether later corrections were available at freeze.
 This is a project-defined simulation, not the unverified KKBox competition definition.
@@ -115,6 +118,52 @@ then other normalized fields (`payload`). This ordering reports the first differ
 feed, not an exhaustive cause. A stale checksum, incompatible scope or impossible counts
 cannot justify attributing the failure to a feed. The optional run-bound diagnostic never
 changes the active evidence. See the [operator steps](OPERATIONS.md#investigate-a-source-mismatch).
+
+## Input monitoring (`event-input-drift-v1`)
+
+`inspect-inputs --source-release ID [--source-receipt PATH]` verifies an immutable event
+release, derives the same eligible snapshots as replay and checks each label deadline. With
+an explicit full receipt, transport must match first. Without one, `delivery` is `not_checked`
+and `receipt_sha256` is null. See the [inspection schema](../contracts/input_inspection.schema.json).
+There is no job, model, persisted comparison or authorization to replay. Interleaved sources
+may use the same private, temporary regrouping file as other checks.
+
+The reference is all eligible June and July rows, including separate opportunities for the
+same subscriber. Never average two normalized monthly histograms. For each of August and
+September independently, let `n` be the pooled training size and `m` the comparison size:
+
+- Both training months need at least 100 rows. Otherwise `volume_change` and `volume_review`
+  are null and `features` is empty for both comparisons. Report the four sizes regardless.
+- `volume_change = (2m − n) / n` compares against a single average training month. Review
+  when the absolute change is at least 20%. Below 100 comparison rows, retain the volume
+  check but return no distributions for that month. Inspection may show a missing month
+  as zero. Fitting still requires four cohorts and both classes in each.
+- For each approved input, count rows by fixed bins. Each edge starts the next bin, including
+  the edge value. The first bin contains all valid values below the first edge, the last
+  all valid values at or above the last edge.
+
+| Input | Inclusive lower edges after the first bin |
+|---|---|
+| `active_days_30d` | 1, 8, 15, 22 |
+| `payment_failures_90d` | 1, 2, 3, 5 |
+| `tenure_months` | 3, 6, 12, 24, 48 |
+| `monthly_fee` | 100, 150, 200, 250, 300 |
+| `auto_renew` | 1 |
+
+For pooled counts `a` and comparison counts `b`, binned total variation is
+`Σ |aᵢm − bᵢn| / (2nm)`. Review at 0.20 or above, using integer cross-products before
+rounding. No smoothing, label, identifier, prediction or fitted bin is involved. Neither
+missing support nor a threshold crossing alters fitting, selection or activation. These
+are historical marginal comparisons. Within-bin changes, changes in relationships between
+inputs or loss common to all months can go unnoticed. A flag cannot establish a cause,
+model deterioration or what operators knew at prediction time.
+
+New event publications bind `source.input_drift` through `identity.source_manifest_sha256`.
+The verifier rebuilds counts, thresholds and decisions from stored snapshots in the same
+transaction before activation, reads and restore. Inconsistent evidence invalidates the
+publication even if its claimed distance is small. The API exposes `ModelStatus.input_drift`;
+snapshot and pre-monitoring releases return null without a migration. Failed attempts have
+no authority over this field. [Investigation and recovery](OPERATIONS.md#investigate-input-shifts).
 
 ## Activity evidence (`activity-windows-v1`)
 

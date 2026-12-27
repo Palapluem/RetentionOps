@@ -25,8 +25,11 @@ Identifiers, cutoff dates, labels and label availability are excluded from the f
 Both snapshot and event-derived inputs in the recorded runs are generated locally.
 
 Temporal cohorts are fixed: June and July 2026 for train, August for validation and September
-for the final historical test. Label maturity is checked against the next cutoff. Scaling and
-model fitting use train only. The final test is used after validation selection is frozen.
+for the final historical test. Each month's labels must mature by the following cutoff or,
+for September, the evaluation freeze. Scaling and model fitting use train only. Test outcomes
+are used after validation selection is frozen. The [input monitor](EVENT_CONTRACT.md#input-monitoring-event-input-drift-v1)
+compares feature distributions, not outcomes. Its review flags do not select a model or
+measure a change in predictive performance.
 
 ## Model selection
 
