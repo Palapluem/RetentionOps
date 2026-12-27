@@ -1,11 +1,14 @@
 // Generated from FastAPI OpenAPI by scripts/export_contracts.py; do not edit.
 // Schema types only; unsupported schema constructs fail generation.
 export interface components { schemas: {
-"ActivitySummary": { "schema_version": "activity-windows-v1"; "delivery": "matched" | "not_checked"; "receipt_sha256": string | null; "scored": number; "comparable": number; "silent_30d": number; "sharp_decline": number; };
+"ActivitySummary": { "schema_version": "activity-windows-v1"; "delivery": "matched" | "not_checked"; "receipt_sha256": string | null; "scored": number; "comparable": number; "silent_30d": number; "sharp_decline": number; "cutoffs"?: Array<components["schemas"]["CutoffTotals"]> | null; };
 "Cohort": { "as_of_date": string; "partition": "train" | "validation" | "test"; "eligible": number; "churned": number; "churn_rate": number; "mean_active_days": number; "auto_renew_share": number; };
 "CohortPage": { "data_mode"?: "SYNTHETIC"; "model_version": string; "label_freeze": string; "items": Array<components["schemas"]["Cohort"]>; };
 "CustomerDetail": { "customer_id": string; "model_version": string; "as_of_date": string; "churn_probability": number; "risk_band": "high" | "watch" | "low"; "features": Record<string, number>; "explanation": components["schemas"]["ScoreExplanation"] | null; "feature_max_event_at": string; "source_max_available_at": string; "source_release_id": string; };
+"CutoffDifference": { "cutoff": string; "kind": "population" | "day_total" | "day_pattern"; "producer": components["schemas"]["WindowCounts"]; "received": components["schemas"]["WindowCounts"]; };
+"CutoffTotals": { "eligible": number; "active_days": number; "cutoff": string; };
 "DataQualitySummary": { "data_mode"?: "SYNTHETIC"; "source_release_id": string; "model_version": string; "source_kind": "event_derived" | "snapshot"; "score_cutoff": string; "evaluation_freeze": string; "source_complete_through": string | null; "source_coverage_status": "verified" | "not_declared"; "source_rows": number; "source_event_revisions": number | null; "candidate_opportunities": number | null; "eligible_rows": number; "excluded_rows": number | null; "feature_rows": number; "scored_rows": number; "reconciliation_status": "verified"; "label_maturity_status": "verified"; "cohorts": Array<components["schemas"]["Cohort"]>; "test_cohort_rows": number; "test_churned": number; "test_churn_rate": number; "validation_average_precision": number | null; "test_average_precision": number; "baseline_average_precision": number; "test_brier": number; "review_curve": Array<components["schemas"]["ReviewPoint"]>; "review_capacity": number; "precision_at_10pct": number; "recall_at_10pct": number; "captured_churners": number; };
+"DeliveryDiagnostic": { "source_release_id": string; "receipt_sha256": string; "differences": Array<components["schemas"]["CutoffDifference"]>; };
 "ErrorDetail": { "detail": string; };
 "ExposurePoint": { "top_pct": number; "reviewed": number; "monthly_fees": number; "risk_weighted_fees": number; "expected_churners": number; };
 "HTTPValidationError": { "detail": string | Array<components["schemas"]["ValidationError"]>; };
@@ -20,11 +23,12 @@ export interface components { schemas: {
 "ReviewPoint": { "top_pct": number; "reviewed": number; "captured": number; };
 "RiskItem": { "customer_id": string; "as_of_date": string; "churn_probability": number; "risk_band": "high" | "watch" | "low"; "active_days_30d": number; "payment_failures_90d": number; "tenure_months": number; "monthly_fee": number; "auto_renew": number; };
 "RiskPage": { "data_mode"?: "SYNTHETIC"; "model_version": string; "total": number; "limit": number; "offset": number; "items": Array<components["schemas"]["RiskItem"]>; };
-"RunInfo": { "run_id": string; "mode": string; "state": "running" | "succeeded" | "failed"; "started_at": string; "finished_at": string | null; "model_version": string | null; "output_rows": number | null; "elapsed_seconds": number | null; "error_type": string | null; };
+"RunInfo": { "run_id": string; "mode": string; "state": "running" | "succeeded" | "failed"; "started_at": string; "finished_at": string | null; "model_version": string | null; "output_rows": number | null; "elapsed_seconds": number | null; "error_type": string | null; "activity_failure"?: components["schemas"]["DeliveryDiagnostic"] | null; };
 "ScoreExplanation": { "method": "interventional-probability-shap-v1"; "base_probability": number; "background_rows": number; "contributions": Record<string, number>; };
 "SourceTruth": { "status"?: "simulated"; "source_type"?: "SYNTHETIC"; "label_definition": string; "external_source_connected"?: false; };
 "SystemStatus": { "data_mode"?: "SYNTHETIC"; "environment"?: "local"; "observed_at": string; "publication_state": "ready" | "empty" | "unavailable"; "message": string; "scored_customers": number | null; "score_cutoff": string | null; "active_release": components["schemas"]["ModelStatus"] | null; "quality_summary": components["schemas"]["DataQualitySummary"] | null; "model_artifact_state": "not_published" | "verified" | "missing" | "mismatch" | "unavailable"; "source_truth": components["schemas"]["SourceTruth"]; "infrastructure": components["schemas"]["LocalInfrastructure"]; "runs": Array<components["schemas"]["RunInfo"]>; "unfinished": components["schemas"]["UnfinishedAttempts"] | null; };
 "UnfinishedAttempts": { "count": number; "oldest_run_id": string; "oldest_mode": string; "oldest_started_at": string; };
 "ValidationError": { "loc": Array<string | number>; "msg": string; "type": string; "input"?: unknown; "ctx"?: Record<string, unknown>; };
+"WindowCounts": { "eligible": number; "active_days": number; };
 "Workspace": { "overview": components["schemas"]["Overview"]; "risk": components["schemas"]["RiskPage"]; "cohorts": components["schemas"]["CohortPage"]; "status": components["schemas"]["ModelStatus"]; };
 }; }

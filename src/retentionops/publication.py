@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .data import CUTOFFS
+from .delivery import CutoffTotals, DeliveryDiagnostic
 from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
 
 Probability = Annotated[float, Field(ge=0, le=1)]
@@ -102,6 +104,7 @@ class RunInfo(Contract):
     output_rows: int | None
     elapsed_seconds: float | None
     error_type: str | None
+    activity_failure: DeliveryDiagnostic | None = None
 
 
 class UnfinishedAttempts(Contract):
@@ -127,6 +130,7 @@ class ActivitySummary(Contract):
     comparable: int
     silent_30d: int
     sharp_decline: int
+    cutoffs: Annotated[list[CutoffTotals], Field(max_length=len(CUTOFFS))] | None = None
 
 
 class ModelStatus(Contract):
@@ -244,6 +248,18 @@ def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
             or (activity.delivery == "matched") != (activity.receipt_sha256 is not None)
         ):
             raise ValueError("Invalid activity evidence")
+        if activity.cutoffs is not None and (
+            activity.delivery != "matched"
+            or len(activity.cutoffs) != len(facts.cohorts)
+            or any(
+                row.cutoff != str(cohort.cutoff)
+                or row.eligible != cohort.eligible
+                # The 90-day total contains the published 30-day count and up to 60 older days.
+                or not 0 <= row.active_days - cohort.active_days <= 60 * row.eligible
+                for row, cohort in zip(activity.cutoffs, facts.cohorts, strict=True)
+            )
+        ):
+            raise ValueError("Activity cutoffs do not reconcile with the published cohorts")
     return ModelStatus(
         model_version=manifest["model_version"],
         activity=activity,

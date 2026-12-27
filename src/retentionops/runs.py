@@ -6,6 +6,8 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from .activity import ActivityDeliveryMismatch
+from .delivery import DeliveryDiagnostic, diagnostic_hash
 from .storage import SCHEMA
 
 
@@ -51,6 +53,37 @@ def complete_source_stage(root, run_id, output_rows):
             )
 
 
+def _record_failure(path, run_id, started, exc, diagnostic: DeliveryDiagnostic | None) -> None:
+    finished = datetime.now(UTC)
+    with _existing_history(path) as conn:
+        before = conn.total_changes
+        failed = conn.execute(
+            "UPDATE pipeline_runs SET state='failed',finished_at=?,error_type=?, "
+            "elapsed_seconds=? WHERE run_id=? AND state='running' AND finished_at IS NULL",
+            (
+                finished.isoformat(),
+                type(exc).__name__,
+                max(0, (finished - started).total_seconds()),
+                run_id,
+            ),
+        )
+        if conn.total_changes - before != failed.rowcount:
+            raise sqlite3.IntegrityError("Unexpected writes while recording failure")
+        # Interrupted before start or after success is a legitimate no-op.
+        if failed.rowcount == 0:
+            if _unfinished_attempt(conn, run_id) is not None:
+                logging.error("Could not persist failed job status for run %s", run_id)
+            return
+        if diagnostic is not None:
+            encoded = diagnostic.model_dump_json()
+            conn.execute(
+                "INSERT INTO activity_failures(run_id, diagnostic, diagnostic_sha256) VALUES (?, ?, ?)",
+                (run_id, encoded, diagnostic_hash(run_id, encoded)),
+            )
+            if conn.total_changes - before != 2:
+                raise sqlite3.IntegrityError("Unexpected activity diagnostic write count")
+
+
 @contextmanager
 def tracked_run(root, mode):
     path = root / "artifacts/serving.sqlite"
@@ -68,22 +101,21 @@ def tracked_run(root, mode):
                 raise sqlite3.IntegrityError("Attempt start was not recorded")
         yield run_id
     except (Exception, KeyboardInterrupt, SystemExit) as exc:
-        finished = datetime.now(UTC)
+        detail = (
+            exc.diagnostic
+            if mode == "event-source" and isinstance(exc, ActivityDeliveryMismatch)
+            else None
+        )
         try:
-            with _existing_history(path) as conn:
-                failed = conn.execute(
-                    "UPDATE pipeline_runs SET state='failed',finished_at=?,error_type=?, "
-                    "elapsed_seconds=? WHERE run_id=? AND state='running' AND finished_at IS NULL",
-                    (
-                        finished.isoformat(),
-                        type(exc).__name__,
-                        max(0, (finished - started).total_seconds()),
-                        run_id,
-                    ),
-                )
-                # Interrupted before start or after success is a legitimate no-op.
-                if failed.rowcount == 0 and _unfinished_attempt(conn, run_id) is not None:
-                    logging.error("Could not persist failed job status for run %s", run_id)
+            try:
+                _record_failure(path, run_id, started, exc, detail)
+            except sqlite3.Error:
+                if detail is None:
+                    raise
+                # A trigger can roll back the whole transaction, including any savepoint.
+                # Retry only the guarded failure record, never the replay itself.
+                logging.warning("Retrying failed job status without activity details")
+                _record_failure(path, run_id, started, exc, None)
         except (OSError, RuntimeError, sqlite3.Error):
             logging.exception("Could not persist failed job status")
         raise

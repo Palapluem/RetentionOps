@@ -614,14 +614,16 @@ def prepare_event_dataset(root: Path, customers: int, seed: int, freeze: date):
     return prepare_features_from_release(root, event_manifest["source_release_id"], freeze)
 
 
-def producer_receipt(path: Path, source_id: str, complete_through: date, freeze: date) -> dict:
+def producer_receipt(
+    path: Path, source_id: str, complete_through: date, freeze: date, *, by_cutoff: bool = False
+) -> dict:
     if not _SOURCE_ID.fullmatch(source_id) or not path.is_file():
         raise ValueError("Expected a valid source ID and producer event file")
     profiles = []
     rows, _, _ = _scan_file(path, complete_through, freeze, profiles)
     if not rows:
         raise ValueError("No eligible subscription opportunities for activity receipt")
-    return activity.receipt(profiles, source_id, complete_through, freeze)
+    return activity.receipt(profiles, source_id, complete_through, freeze, by_cutoff=by_cutoff)
 
 
 class _ReplayInputs(NamedTuple):
@@ -638,17 +640,20 @@ def _read_replay(
     """Reconcile immutable inputs for both inspection and publication, without writing a release."""
     supplied = None
     if activity_receipt is not None:
-        if not activity_receipt.is_file() or activity_receipt.stat().st_size > 4096:
+        if not activity_receipt.is_file():
+            raise ValueError("Expected a producer activity receipt file")
+        with activity_receipt.open("rb") as handle:
+            raw = handle.read(4097)
+        if len(raw) > 4096:
             raise ValueError("Expected a producer activity receipt of at most 4096 bytes")
         try:
-            supplied = read_manifest(activity_receipt)
-        except ValueError as exc:
+            supplied = parse_source_object(raw.decode("utf-8"))
+        except (ValueError, RecursionError) as exc:
             raise ValueError("Invalid producer activity receipt manifest") from exc
     source, event_manifest, complete_through = _release_input(root, source_release_id)
     profiles = []
     snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles)
     _verify_scan(event_manifest, scanned, checksum)
-    quality = _feature_quality(snapshots, scanned, freeze, complete_through, CUTOFFS)
     profiles.sort(key=attrgetter("customer_id", "as_of_date"))
     if any(
         (p.customer_id, p.as_of_date, p.active_30d)
@@ -656,8 +661,19 @@ def _read_replay(
         for p, s in zip(profiles, snapshots, strict=True)
     ):
         raise ValueError("Activity profiles do not match snapshot keys and counts")
-    expected = activity.receipt(profiles, event_manifest["source_id"], complete_through, freeze)
-    activity_summary = activity.summary(profiles, expected, supplied)
+    expected = activity.receipt(
+        profiles,
+        event_manifest["source_id"],
+        complete_through,
+        freeze,
+        by_cutoff=supplied is not None and supplied.get("schema") == activity.CUTOFF_SCHEMA,
+    )
+    activity_summary = activity.summary(
+        profiles, expected, supplied, source_release_id=source_release_id
+    )
+    # A valid nonempty source can lose every eligible plan. Compare before rejecting
+    # an empty feature set so the affected cutoffs are still visible to the operator.
+    quality = _feature_quality(snapshots, scanned, freeze, complete_through, CUTOFFS)
     return _ReplayInputs(event_manifest, snapshots, profiles, quality, activity_summary)
 
 
@@ -677,6 +693,11 @@ def check_activity_delivery(
         "schema_version": inputs.activity_summary["schema_version"],
         "delivery": inputs.activity_summary["delivery"],
         "receipt_sha256": inputs.activity_summary["receipt_sha256"],
+        **(
+            {"cutoffs": inputs.activity_summary["cutoffs"]}
+            if "cutoffs" in inputs.activity_summary
+            else {}
+        ),
     }
 
 
