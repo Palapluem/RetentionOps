@@ -80,9 +80,26 @@ and known activity revisions that moved a once-eligible date out of range. Label
 bits and renewal evidence are absent. The feature identity includes the artifact hash,
 implementation and schema. An existing damaged artifact is rejected, never overwritten.
 
-`activity-receipt` reads a **separate pre-transfer** synthetic export. Its JSON binds source
-ID, type, schema, completeness date, freeze, row count and a digest over sorted eligible
-keys, capped exposure and a 90-bit active-day mask per key. It contains no per-customer rows.
+`activity-receipt` reads a **separate pre-transfer** synthetic export. Both receipt formats
+bind source ID, type, schema, completeness date and freeze. Neither contains customer rows.
+
+- Default `activity-windows-v1`: one row count and a digest over sorted eligible keys,
+  capped exposure and a 90-bit active-day mask per key. A mismatch cannot identify a cutoff.
+- `--by-cutoff` selects `activity-cutoffs-v2`: four ordered `cutoffs` entries, including
+  empty windows. Each entry has `cutoff`, `eligible`, `active_days`, `exposure_sha256` and
+  `activity_sha256`. Count each subscriber once per distinct active day, after resolving
+  known revisions, within their exposed portion of the preceding 90 days. A day can count
+  at several cutoffs. A producer needs at least one eligible plan across the four windows.
+
+For each v2 cutoff, sort eligible keys by synthetic ID. Hash `{cutoff, plans}` with
+`plans = [[id, exposed_days], ...]`, then `{cutoff, days}` with
+`days = [[id, exposed_days, day_mask], ...]`. Bit zero represents yesterday. Use the same
+`canonical_hash` as other identities (UTF-8 `json.dumps` with `sort_keys=True`).
+`content_sha256` covers the receipt before adding that field, so accidental edits to a
+count or fingerprint do not become a diagnosis. `receipt_sha256` identifies the whole
+receipt, including `content_sha256`. Neither checksum authenticates the producer.
+The artifact and summary `schema_version` remain `activity-windows-v1` in both cases.
+
 `check-activity --source-release ID --activity-receipt PATH` verifies the ingested release
 and prints aggregate delivery evidence only. It uses the same scan as replay but stops
 before staging features, training, logging a job or publishing. It does not certify labels,
@@ -99,8 +116,21 @@ telemetry never observed upstream or delivery of payments and renewals. Both sid
 same derivation. The receipt is evidence at replay, **not** a feature or proof that the
 check was available at prediction time. It cannot turn silence into a causal diagnosis.
 
-`model-status.activity` covers the scored cutoff. Among plans exposed for at least 30 days,
-`silent_30d` counts zero active days and `sharp_decline` counts a fall of at least 30
+On a v2 match, `model-status.activity.cutoffs` contains only the four cutoff dates, eligible
+counts and active-day totals. The dates and eligible counts must match the published cohorts.
+The 90-day total must include the 30-day feature sum and at most 60 more days per plan. The
+source identity binds the exact totals. Legacy and unchecked summaries have no cutoff list.
+
+A failed replay may instead have `RunInfo.activity_failure`: the received `source_release_id`,
+producer `receipt_sha256` and a chronological list of affected cutoffs. Compare eligible
+keys and exposure first (`population`). With identical keys and exposure, report unequal
+subscriber-day totals as `day_total` and different patterns at equal totals as `day_pattern`.
+Each difference has separate `producer` and `received` aggregate counts. Missing, invalid
+or out-of-scope evidence cannot support this attribution. No diagnostic means no comparison
+is available, not that delivery matched. See the [runbook](OPERATIONS.md#investigate-a-cutoff-difference).
+
+The other `model-status.activity` counts cover the scored cutoff. Among plans exposed for
+at least 30 days, `silent_30d` counts zero active days and `sharp_decline` counts a fall of at least 30
 percentage points. Snapshot and pre-evidence releases return null. The activity summary is
 bound to the model via the source manifest, so checking a receipt changes the identity even
 when all feature rows and predictions match.

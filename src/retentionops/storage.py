@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     started_at TEXT NOT NULL, finished_at TEXT, model_version TEXT,
     output_rows INTEGER, elapsed_seconds REAL, error_type TEXT
 );
+CREATE TABLE IF NOT EXISTS activity_failures (
+    run_id TEXT PRIMARY KEY REFERENCES pipeline_runs(run_id),
+    diagnostic TEXT NOT NULL, diagnostic_sha256 TEXT NOT NULL
+);
 """
 
 

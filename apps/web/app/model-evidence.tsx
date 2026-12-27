@@ -1,4 +1,5 @@
-import { type Customer, number, percent, type Risk, type WorkspaceData } from "../lib/data";
+import { type Customer, percent, type Risk, type WorkspaceData } from "../lib/data";
+import { ActivityCheck } from "./activity-delivery";
 
 export const featureNames: Record<string, string> = {
   active_days_30d: "Active days in 30 days",
@@ -108,48 +109,11 @@ export function ScoreEvidence({ customer }: { customer: Customer }) {
   );
 }
 
-export function ModelEvidence({ status }: { status: Status }) {
-  const a = status.event_release_id ? status.activity : null;
+export function ModelEvidence({ data }: { data: WorkspaceData }) {
+  const { status } = data;
   return (
     <div className="two-column">
-      <section className="panel activity-check" aria-labelledby="delivery-title">
-        <h2 id="delivery-title">Activity delivery</h2>
-        {a ? (
-          <>
-            <p className="caption">
-              {a.delivery === "matched"
-                ? "Activity dates match the supplied producer receipt."
-                : "Not checked against a producer receipt. A watermark alone cannot confirm activity delivery."}
-            </p>
-            <dl className="lineage">
-              <dt>At least 30 days of exposure</dt>
-              <dd>
-                {number(a.comparable)} of {number(a.scored)}
-              </dd>
-              <dt>No activity in 30 days</dt>
-              <dd>{number(a.silent_30d)}</dd>
-              <dt>Activity down ≥30 pp</dt>
-              <dd>{number(a.sharp_decline)}</dd>
-            </dl>
-            <p className="caption">
-              Last 7 days vs preceding 23, using active-day shares. Both counts exclude shorter
-              plans. A decline alone cannot distinguish missing data from inactivity.
-            </p>
-            {a.receipt_sha256 && (
-              <details>
-                <summary>Producer receipt SHA-256</summary>
-                <code>{a.receipt_sha256}</code>
-              </details>
-            )}
-          </>
-        ) : (
-          <p className="caption">
-            {status.event_release_id
-              ? "Activity evidence was not recorded for this release."
-              : "Snapshot inputs have no daily activity feed to check."}
-          </p>
-        )}
-      </section>
+      <ActivityCheck status={status} cohorts={data.cohorts.items} />
       <section className="panel global-shap" aria-labelledby="drivers-title">
         <h2 id="drivers-title">Score contributions</h2>
         {status.mean_abs_shap && validValues(status.mean_abs_shap, 0) ? (

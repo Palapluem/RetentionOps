@@ -161,7 +161,7 @@ replayable stages:
 demo=$(mktemp -d)
 retentionops generate-events --root "$demo" --output "$demo/export.jsonl" --customers 650
 # Produce this on the original export, before copying the events to the consumer.
-retentionops activity-receipt --input "$demo/export.jsonl" --source-id demo-feed \
+retentionops activity-receipt --by-cutoff --input "$demo/export.jsonl" --source-id demo-feed \
   --complete-through 2026-11-03 > "$demo/receipt.json"
 cp "$demo/export.jsonl" "$demo/delivery.jsonl"
 retentionops ingest-events --root "$demo" --input "$demo/delivery.jsonl" \
@@ -170,8 +170,12 @@ release=$(python -c 'import json,sys; print(json.load(sys.stdin)["source_release
 retentionops check-activity --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
 ```
 
-Stop here for a read-only check of the ingested source. After `delivery: matched`, run the
-following command only if you want to train and publish:
+Stop here for a read-only check. `--by-cutoff` on the producer prints a v2 receipt. The
+consumer detects the format automatically. A mismatch names the affected cutoffs when the
+receipt allows a comparison. [Check the delivery](docs/OPERATIONS.md#investigate-a-cutoff-difference)
+before retrying. Without `--by-cutoff`, the producer still emits the original aggregate format.
+
+After `delivery: matched`, run this only if you want to train and publish:
 
 ```bash
 retentionops run-events --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
@@ -181,6 +185,9 @@ Set `RETENTIONOPS_ROOT="$demo"` when starting the API to inspect this separate r
 uses `--root`, not that environment variable. A `run-events` replay without a receipt reports
 `not_checked`, even if an [earlier check](docs/OPERATIONS.md#check-activity-before-training) succeeded.
 Do not create a replacement receipt from a damaged delivery to make the check pass.
+**Data & model** shows [matched cutoff totals](docs/evidence/rop-035-matched.png) for the
+active release. **System → Pipeline attempts** shows [differences from failed replays](docs/evidence/rop-035-attempt.png)
+separately. The read-only check creates no attempt.
 
 Intake validates the staged bytes and atomically publishes a content-addressed release under
 `data/events/`. Replay verifies its checksum and quality manifest before features, training,

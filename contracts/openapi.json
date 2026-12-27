@@ -759,6 +759,21 @@
           "sharp_decline": {
             "type": "integer",
             "title": "Sharp Decline"
+          },
+          "cutoffs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CutoffTotals"
+                },
+                "type": "array",
+                "maxItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutoffs"
           }
         },
         "additionalProperties": false,
@@ -939,6 +954,65 @@
           "source_release_id"
         ],
         "title": "CustomerDetail"
+      },
+      "CutoffDifference": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "population",
+              "day_total",
+              "day_pattern"
+            ],
+            "title": "Kind"
+          },
+          "producer": {
+            "$ref": "#/components/schemas/WindowCounts"
+          },
+          "received": {
+            "$ref": "#/components/schemas/WindowCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "kind",
+          "producer",
+          "received"
+        ],
+        "title": "CutoffDifference"
+      },
+      "CutoffTotals": {
+        "properties": {
+          "eligible": {
+            "type": "integer",
+            "maximum": 11100000.0,
+            "minimum": 0.0,
+            "title": "Eligible"
+          },
+          "active_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Active Days"
+          },
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "eligible",
+          "active_days",
+          "cutoff"
+        ],
+        "title": "CutoffTotals"
       },
       "DataQualitySummary": {
         "properties": {
@@ -1168,6 +1242,36 @@
         ],
         "title": "DataQualitySummary",
         "description": "Aggregate-only source, maturity, reconciliation, and holdout facts."
+      },
+      "DeliveryDiagnostic": {
+        "properties": {
+          "source_release_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+            "title": "Source Release Id"
+          },
+          "receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Receipt Sha256"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/CutoffDifference"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Differences"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_release_id",
+          "receipt_sha256",
+          "differences"
+        ],
+        "title": "DeliveryDiagnostic"
       },
       "ErrorDetail": {
         "properties": {
@@ -2097,6 +2201,16 @@
               }
             ],
             "title": "Error Type"
+          },
+          "activity_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2381,6 +2495,28 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WindowCounts": {
+        "properties": {
+          "eligible": {
+            "type": "integer",
+            "maximum": 11100000.0,
+            "minimum": 0.0,
+            "title": "Eligible"
+          },
+          "active_days": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Active Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "eligible",
+          "active_days"
+        ],
+        "title": "WindowCounts"
       },
       "Workspace": {
         "properties": {

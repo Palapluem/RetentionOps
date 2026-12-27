@@ -41,6 +41,11 @@ def main() -> None:
     parser.add_argument(
         "--activity-receipt", type=Path, help="Required for check-activity; optional for run-events"
     )
+    parser.add_argument(
+        "--by-cutoff",
+        action="store_true",
+        help="Produce a v2 activity receipt with cutoff diagnostics",
+    )
     parser.add_argument("--model-version", help="Exact verified model version to restore")
     parser.add_argument("--expected-active", help="Current model version from releases")
     parser.add_argument("--bucket", help="Existing private GCS bucket")
@@ -52,6 +57,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     root = args.root.resolve()
+    if args.by_cutoff and args.command != "activity-receipt":
+        parser.error("--by-cutoff requires activity-receipt")
     if args.activity_receipt is not None and args.command not in ("run-events", "check-activity"):
         parser.error("--activity-receipt requires run-events or check-activity")
     if args.command != "restore-release" and (args.model_version or args.expected_active):
@@ -126,7 +133,13 @@ def main() -> None:
                 parser.error(
                     "activity-receipt requires --input, --source-id, and --complete-through"
                 )
-            result = producer_receipt(args.input, args.source_id, args.complete_through, args.as_of)
+            result = producer_receipt(
+                args.input,
+                args.source_id,
+                args.complete_through,
+                args.as_of,
+                by_cutoff=args.by_cutoff,
+            )
         elif args.command == "check-activity":
             if args.source_release is None or args.activity_receipt is None:
                 parser.error("check-activity requires --source-release and --activity-receipt")

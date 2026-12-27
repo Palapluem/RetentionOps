@@ -331,6 +331,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
   const empty = data.publication_state === "empty";
   const quality = data.publication_state === "ready" ? data.quality_summary : null;
   const latest = data.runs[0];
+  const mismatch = latest?.state === "failed" && latest.error_type === "ActivityDeliveryMismatch";
   const verified =
     data.model_artifact_state === "verified" && data.active_release?.publication_sha256;
   return (
@@ -361,11 +362,15 @@ function SystemContent({ refresh }: { refresh: () => void }) {
               ? "Check the active publication"
               : data.unfinished
                 ? "Check the pipeline before publishing"
-                : "Publish the first local release"}
+                : mismatch
+                  ? "Check the delivery before publishing"
+                  : "Publish the first local release"}
           </h2>
           <p>{empty ? "No active scored source" : data.message}</p>
           {empty && data.unfinished ? (
             <p>Confirm the previous process has stopped before starting another pipeline.</p>
+          ) : empty && mismatch ? (
+            <p>Keep the original producer receipt. Check the received source before replaying.</p>
           ) : (
             <p>
               {empty
@@ -384,10 +389,10 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           {quality
             ? "The latest attempt failed. The previous successful release remains active."
             : "The latest attempt failed. Check the pipeline history before retrying."}{" "}
-          {latest.error_type === "ActivityDeliveryMismatch" && (
+          {mismatch && (
             <>
-              Activity delivery did not match the producer receipt. Check the export before
-              retrying.{" "}
+              Activity delivery did not match the producer receipt. Check the original export and
+              receipt before retrying.{" "}
             </>
           )}
           {quality && <a href="#pipeline-attempts">View attempts</a>}

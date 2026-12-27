@@ -1,13 +1,16 @@
 """Read one verified publication and serve bounded views from the same transaction."""
 
 import json
+import logging
+import sqlite3
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
 
-from .data import FEATURES
+from .data import FEATURES, parse_source_object
+from .delivery import DeliveryDiagnostic, diagnostic_hash
 from .integrity import SCORE_ORDER
 from .publication import (
     CohortPage,
@@ -159,6 +162,43 @@ def risk(
     )
 
 
+def _attach_activity_failures(conn, runs: list[RunInfo]) -> None:
+    # Only look up relevant failures on the bounded history page. Bad optional
+    # diagnostics must not hide jobs, block score reads or contaminate another run.
+    targets = {
+        run.run_id: run
+        for run in runs
+        if run.mode == "event-source"
+        and run.state == "failed"
+        and run.error_type == "ActivityDeliveryMismatch"
+        and run.finished_at is not None
+        and run.model_version is None
+        and run.output_rows is None
+    }
+    if not targets:
+        return
+    placeholders = ",".join("?" for _ in targets)
+    try:
+        rows = conn.execute(
+            "SELECT run_id, diagnostic, diagnostic_sha256 FROM activity_failures "
+            f"WHERE run_id IN ({placeholders}) AND typeof(diagnostic)='text' "
+            "AND length(CAST(diagnostic AS BLOB)) <= 4096 "
+            "AND typeof(diagnostic_sha256)='text' AND length(CAST(diagnostic_sha256 AS BLOB))=64",
+            tuple(targets),
+        )
+        for key, raw, digest in rows:
+            if diagnostic_hash(key, raw) != digest:
+                continue
+            try:
+                targets[key].activity_failure = DeliveryDiagnostic.model_validate(
+                    parse_source_object(raw)
+                )
+            except (ValueError, RecursionError):
+                logging.warning("Invalid activity diagnostic omitted")
+    except sqlite3.Error:
+        logging.warning("Activity diagnostics unavailable")
+
+
 def jobs(conn) -> JobPage:
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     runs = []
@@ -168,6 +208,8 @@ def jobs(conn) -> JobPage:
             "SELECT * FROM pipeline_runs ORDER BY started_at DESC, run_id DESC LIMIT 10"
         )
         runs = [RunInfo(**dict(row)) for row in rows]
+        if "activity_failures" in tables:
+            _attach_activity_failures(conn, runs)
         # Count the full set before limiting the example. A newer success cannot close it.
         oldest = conn.execute(
             """SELECT COUNT(*) OVER () AS count, run_id AS oldest_run_id,

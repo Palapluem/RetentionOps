@@ -9,7 +9,8 @@ flowchart LR
   G -. optional receipt before transfer .-> C{Activity dates match?}
   R --> F[Point-in-time features + mature renewal labels]
   F --> C
-  C -->|Mismatch| B[Fail attempt, retain active release]
+  C -->|Read-only check| D[Report match or differences, no attempt]
+  C -->|Replay mismatch| B[Fail attempt, retain active release]
   C -->|Matched or explicitly unchecked| Q[(Immutable CSV / typed Parquet feature release)]
   Q -->|Activity windows only| W[Diagnostics and offline study, no promotion]
   Q -->|Five approved inputs| T[Train-only Logistic Regression + bounded histogram boosting candidates]
@@ -31,7 +32,8 @@ flowchart LR
 `events.py` owns event schema, local intake, immutable raw source releases, quality reports and
 point-in-time feature derivation. `data.py` owns the earlier snapshot schema/intake;
 `activity.py` derives diagnostic windows and checks delivery against the supplied producer
-receipt. `training.py` owns train-only model fitting and validation-only candidate selection.
+receipt. `delivery.py` validates aggregate cutoff comparisons without event or training
+imports. `training.py` owns train-only model fitting and validation-only candidate selection.
 `explain.py` evaluates coalitions during publication. `attribution.py` checks persisted
 contributions without importing the estimator or training libraries; `integrity.py` computes
 fee exposure during the ranked capture scan. `apps/web/lib/campaign.ts` applies assumptions.
@@ -55,6 +57,14 @@ derivation. Feature Parquet and model artifacts are immutable and content-addres
 commits manifest, feature snapshots, predictions, explanations, the active pointer and
 successful run state together. Once verified, the only permitted writes are the pointer and
 optional job completion. Extra trigger writes roll back activation, including on restore. Failed attempts remain observable without replacing the active release.
+For a comparable [v2 mismatch](EVENT_CONTRACT.md#activity-evidence-activity-windows-v1),
+`runs.py` records the failed state and optional `activity_failures` row together. If that
+transaction fails, it retries only the guarded status update, not the replay. The diagnostic
+digest binds the encoded aggregates to one run ID. History queries only load details for
+recent failed source replays. A missing table or corrupt optional row yields no comparison;
+the API does not migrate older stores. Matched totals instead belong to the immutable
+publication and must pass verification before activation, reads and restore.
+
 A workspace request reads the active manifest and views within one read transaction,
 preventing mixed model releases. Customer detail requests pin the displayed model version.
 Every model entrypoint records an attempt, and conflicting replays of features or scores

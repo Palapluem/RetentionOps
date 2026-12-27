@@ -29,6 +29,15 @@ merge of the reviewed combined tip rather than merging overlapping stacks. Only 
 reconcile remaining PRs and issue references by verified ancestry. Keep branches and human
 review threads until the owner signs off. A model restore changes data, not Git history.
 
+### Cutoff diagnostics follow-up (ROP-035)
+
+Review [#62](https://github.com/Palapluem/RetentionOps/pull/62) as `79fbc18...51c15cb`
+(including the read-only check), then [#63](https://github.com/Palapluem/RetentionOps/issues/63)
+as `51c15cb...HEAD` on the diagnostics branch. The read-only inventory at `aac3999` found
+all 30 then-open PR heads in history, with the same two shared pairs and no `not_proven`
+entries. Compare the combined tip against current main separately. Check [the failed replay
+and v1/v2 restore](../evidence/ROP-035_2026-12-27.md) before any integration decision.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time
