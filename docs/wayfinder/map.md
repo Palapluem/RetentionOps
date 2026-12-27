@@ -33,10 +33,18 @@ review threads until the owner signs off. A model restore changes data, not Git 
 
 Review [#62](https://github.com/Palapluem/RetentionOps/pull/62) as `79fbc18...51c15cb`
 (including the read-only check), then [#63](https://github.com/Palapluem/RetentionOps/issues/63)
-as `51c15cb...HEAD` on the diagnostics branch. The read-only inventory at `aac3999` found
+as `51c15cb...9a0d1be` on the diagnostics branch. The read-only inventory at `aac3999` found
 all 30 then-open PR heads in history, with the same two shared pairs and no `not_proven`
 entries. Compare the combined tip against current main separately. Check [the failed replay
 and v1/v2 restore](../evidence/ROP-035_2026-12-27.md) before any integration decision.
+
+### Source reconciliation follow-up (ROP-036)
+
+Review [#64](https://github.com/Palapluem/RetentionOps/pull/64) before the
+[full export check](https://github.com/Palapluem/RetentionOps/issues/65), `9a0d1be...HEAD`.
+At `8eedd8f`, the inventory found all 31 then-open heads in history with the same shared
+pairs. Inspect the [equal-volume transfer and recovery](../evidence/ROP-036_2026-12-27.md)
+and recheck current main and all review gates. No stack changes are implied.
 
 ## Destination
 

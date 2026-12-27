@@ -35,6 +35,7 @@ evidence, branch and PR before implementation.
 - [Stress-test LR90 before integration](https://github.com/Palapluem/RetentionOps/issues/59) — ROP-033; [paired missing-activity scenarios](evidence/ROP-033_2026-12-26.md). Abrupt disengagement failed both comparisons. Keep LR90 offline and investigate an independent signal of telemetry completeness.
 - [Consolidate review and test the decision workspace](https://github.com/Palapluem/RetentionOps/issues/61) — ROP-034; [review route](wayfinder/map.md) and [receipt, windows, SHAP and simulator evidence](evidence/ROP-034_2026-12-27.md). Multi-window LR remains offline. A pre-transfer receipt checks dates, not upstream instrumentation or causal impact.
 - [Locate activity delivery differences by cutoff](https://github.com/Palapluem/RetentionOps/issues/63) — ROP-035; [failed replay, matched release and restore evidence](evidence/ROP-035_2026-12-27.md). The original receipt remains the default. Cutoff diagnostics require an opt-in producer receipt.
+- [Verify every feed before replay](https://github.com/Palapluem/RetentionOps/issues/65) — ROP-036; [equal-volume substitutions and recovery](evidence/ROP-036_2026-12-27.md). The full receipt covers normalized revisions, not sender authentication or upstream capture.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

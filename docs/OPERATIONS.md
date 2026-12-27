@@ -106,10 +106,44 @@ no new event release and does not alter the serving publication. This path does 
 to GCS or BigQuery. The separate cloud adapter is optional and not verified against a real
 GCP account; see [cloud ingestion](CLOUD_INGESTION.md).
 
+### Investigate a source mismatch
+
+Use the [full staged workflow](../README.md#receive-and-replay-a-source-in-separate-stages)
+when payments or outcomes matter. Run `source-receipt` on the original export before
+transfer. Keep that file separate from the delivered events. Never issue a new receipt
+from a failed copy or drop the flag to bypass a failed check.
+
+```bash
+retentionops check-source --root "$ROOT" --source-release "$RELEASE" \
+  --source-receipt "$RECEIPT" --as-of 2026-11-03
+```
+
+Exit 0 means the normalized revisions and activity windows matched. Exit 2 means CLI usage
+was invalid. On exit 1, stop and read stderr. Verify the source ID, watermark, freeze,
+original receipt and intake manifest before interpreting a comparison. A malformed receipt
+or corrupted local release may not provide any feed details.
+
+| Comparison | What to inspect in the original and received copies |
+|---|---|
+| `volume` | Missing or additional revisions, including corrections and deletions. A missing renewal and an extra cancellation can cancel out in the file total. |
+| `keys` | The revision count agrees. Compare event IDs, revision numbers and their subscriber assignments. |
+| `payload` | The keys agree. Compare typed values, dates, availability, expiry and deletion flags. |
+| Activity dates also differ | Follow the [cutoff checks](#investigate-a-cutoff-difference). A feed change outside the activity windows may have no cutoff difference. |
+
+`check-source` leaves no history. A failed `run-events` may show comparisons under
+**System → Pipeline attempts**. Match its run ID and received release ID to the intake.
+The same receipt can match the active release but fail for another delivery. If there is
+no comparison, do not infer a match or a cause. Inspect `/ready` separately.
+
+Recover the correct copy, ingest it and rerun the check with the returned release ID and
+original receipt. If publication is intended, rerun the command above with `run-events`
+in place of `check-source`. Verify the model version from `/ready` and inspect **Data & model
+→ Published data**. [Equal-volume example and restore](evidence/ROP-036_2026-12-27.md).
+
 ### Check activity before training
 
-After intake, use the original [pre-transfer receipt](../README.md#receive-and-replay-a-source-in-separate-stages)
-with the same freeze as replay:
+For activity alone, use `activity-receipt --by-cutoff` on the original export before transfer
+(or omit `--by-cutoff` for v1). After intake, use that receipt with the same freeze as replay:
 
 ```bash
 retentionops check-activity --root "$ROOT" --source-release "$RELEASE" \
@@ -144,8 +178,8 @@ and in the ten most recent `/api/v1/jobs` entries.
 
 3. Preserve both files. Recover the correct export from the producer, ingest the corrected
    delivery and check the returned release against the original receipt. Never edit an
-   immutable release or regenerate a receipt from the failed delivery. Only replay with
-   `--activity-receipt` after a match. Check `/ready` and the active version separately.
+   immutable release or regenerate a receipt from the failed delivery. Replay only after a
+   match, using the same receipt flag as the check. Verify `/ready` and the active version.
 
 **Data & model → Activity delivery → Matched activity by cutoff** refers only to the active
 publication. An older failed replay can remain in history after a successful retry or restore.

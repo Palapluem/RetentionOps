@@ -67,6 +67,55 @@ subscription opportunities and incomplete label horizons fail closed. Missing kn
 subscription opportunities are explicitly excluded and counted. Corrections form a new
 immutable source release. Single local writer per root remains the operating constraint.
 
+## Full export receipt (`source-delivery-v1`)
+
+`source-receipt` covers the entire validated synthetic export, including out-of-window
+records, superseded revisions, corrections after a cutoff and tombstones. The comparison
+is about transport, not feature visibility. Only the temporal rules above determine what
+enters a snapshot or label. A receipt is neither a model input nor a new eligibility rule.
+
+Produce the receipt **before transfer**. The envelope has `schema: source-delivery-v1`,
+`event_schema: subscription-events-v1`, `activity` (a complete `activity-cutoffs-v2` receipt
+including source ID, source type, watermark and freeze), `feeds` and `content_sha256`. Both
+receipt formats use `H(x) = SHA256(UTF8(json.dumps(x, sort_keys=True)))`. Each envelope's
+`content_sha256` excludes only its own checksum. The digest of the complete source receipt
+identifies the producer evidence. These checksums detect edits, not sender identity.
+
+`feeds` always lists `subscription`, `activity`, `payment_failed`, `renewal`, `cancellation`
+in that order, including empty feeds. Each row has `feed`, `revisions` (all rows),
+`logical_events` (distinct event IDs), `keys_sha256` and `content_sha256`:
+
+1. Within each nonempty subscriber/feed group, sort by `(event_id, revision)`. Compute
+   `H({"customer": id, "keys": [[event_id, revision], ...]})` and separately
+   `H({"rows": [event, ...]})`. Each event is the full validated JSON-mode record,
+   including defaults, customer, dates, plan fields, deletion state and revision.
+2. For each digest family independently compute `H({"feed": feed, "groups": sorted(hashes)})`.
+   Empty feeds use `[]`. No per-subscriber hashes leave the scan. File ordering, line
+   endings, field order and spelling out default values do not change these fingerprints.
+   Raw-byte release IDs can still differ. Multiple same-day payments remain distinct.
+
+`check-source --source-release ID --source-receipt PATH` and `run-events` with the same
+flags compare the entire receipt, not just the envelope checksum. The file must be a
+unique-key UTF-8 JSON object of at most 4096 bytes. The source and activity flags are
+mutually exclusive. A read-only check is not saved consent to publish. Both paths verify
+the ingested release against its own immutable byte hash and quality report first. A
+mismatch blocks feature staging, fitting and activation. Only replay records a job.
+
+A match adds `source_delivery` to the source manifest and model status. Its ordered counts
+must reconcile with the export and its activity digest with the matched v2 evidence. Each
+eligible opportunity requires a plan revision; each active subscriber-day within a cutoff
+requires a logical activity event. The model identity binds the summary. The API reads
+neither raw events nor the original receipt. Unchecked, activity-only and legacy releases
+return `source_delivery: null`. Restore verifies the target's own evidence.
+
+`SourceDeliveryMismatch` may carry `RunInfo.source_failure`: the received release ID,
+producer receipt digest, an ordered subset of feed differences and any affected activity
+cutoffs. Classify by revision count (`volume`), then ownership or revision keys (`keys`),
+then other normalized fields (`payload`). This ordering reports the first difference per
+feed, not an exhaustive cause. A stale checksum, incompatible scope or impossible counts
+cannot justify attributing the failure to a feed. The optional run-bound diagnostic never
+changes the active evidence. See the [operator steps](OPERATIONS.md#investigate-a-source-mismatch).
+
 ## Activity evidence (`activity-windows-v1`)
 
 `activity.parquet` has one row per eligible customer × cutoff, alongside `features.parquet`.
@@ -109,7 +158,8 @@ model eligibility or the integrity of an existing feature or score release.
 fields) to the replay before training. A missing file supplied by argument, malformed receipt
 or mismatch fails the attempt. A mismatch records `ActivityDeliveryMismatch`; recover the
 original export and receipt, ingest corrected bytes as a new release and retry explicitly.
-Omitting the option, including on the quick demo, records `not_checked`, never `matched`.
+Omitting both receipt options, including on the quick demo, records `not_checked`, never
+`matched`. A full source match also records the embedded v2 activity match.
 
 A match checks the same dates, not transport authenticity, extra events on the same day,
 telemetry never observed upstream or delivery of payments and renewals. Both sides use the

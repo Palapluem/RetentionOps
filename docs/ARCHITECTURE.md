@@ -6,7 +6,7 @@
 flowchart LR
   G[Synthetic generator or synthetic JSONL file] --> I[Staged intake: schema, identity, revision, watermark]
   I --> R[(Immutable event release + quality manifest)]
-  G -. optional receipt before transfer .-> C{Activity dates match?}
+  G -. optional receipt before transfer .-> C{Export or activity matches?}
   R --> F[Point-in-time features + mature renewal labels]
   F --> C
   C -->|Read-only check| D[Report match or differences, no attempt]
@@ -33,7 +33,12 @@ flowchart LR
 point-in-time feature derivation. `data.py` owns the earlier snapshot schema/intake;
 `activity.py` derives diagnostic windows and checks delivery against the supplied producer
 receipt. `delivery.py` validates aggregate cutoff comparisons without event or training
-imports. `training.py` owns train-only model fitting and validation-only candidate selection.
+imports. `source_delivery.py` fingerprints every normalized revision by feed when requested.
+The scanner keeps two hashes and counts per nonempty customer/feed group and discards
+partial results before regrouping interleaved customers. Matched summaries are covered by
+the source manifest hash. A failed comparison belongs to its attempt in `source_failures`,
+not the current model. Corrupt optional details are omitted on read; corrupt publication
+evidence blocks score reads. `training.py` owns train-only fitting and validation-only selection.
 `explain.py` evaluates coalitions during publication. `attribution.py` checks persisted
 contributions without importing the estimator or training libraries; `integrity.py` computes
 fee exposure during the ranked capture scan. `apps/web/lib/campaign.ts` applies assumptions.
