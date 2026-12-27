@@ -140,6 +140,37 @@ original receipt. If publication is intended, rerun the command above with `run-
 in place of `check-source`. Verify the model version from `/ready` and inspect **Data & model
 → Published data**. [Equal-volume example and restore](evidence/ROP-036_2026-12-27.md).
 
+### Investigate input shifts
+
+A complete transfer can still contain unusual inputs. Inspect the ingested release without
+creating a job, staging features or training. Supply the full producer receipt to check
+transport too. Do not remove a failed receipt to bypass verification.
+
+```bash
+retentionops inspect-inputs --root "$ROOT" --source-release "$RELEASE" \
+  --source-receipt "$RECEIPT" --as-of 2026-11-03
+```
+
+| Observation | Operator action |
+|---|---|
+| Exit 2 | Check flags. The command accepts a full receipt, not `--activity-receipt`. |
+| Exit 1, source mismatch | Check the [original export](#investigate-a-source-mismatch). There is no input report. |
+| Exit 1, temporal embargo | Compare the cutoff and deadline on stderr with the producer's renewal history, including tombstones. Do not backdate a correction or extend the freeze to clear an older month. If the timing is genuine, that export is unsuitable for this split. Keep the last verified publication. |
+| Exit 0, volume review | Check missing or delayed subscription records, eligibility and changes to the population against the average training month. |
+| Exit 0, feature review | Compare counts and shares by range. Check capture outages, changed billing units and plan mix against independent records at the producer. Silence alone cannot distinguish telemetry loss from disengagement. |
+| Exit 0, null volume or empty feature list | Check the four denominators. Insufficient support is not a pass. A small comparison month can still trigger a volume warning. |
+
+Inspection does not check whether both label classes are represented or authorize training.
+Review any signals before deliberately running `run-events` with the same flags. It reopens
+and checks the inputs. If data must change, create a new producer export and receipt, then
+ingest a new immutable release. Never edit the local publication or reuse a preflight as proof.
+
+**System** links a published warning to its exact model version. If a different release has
+become active, return to System. **Data & model → Input shifts** reports the active release;
+`LabelEmbargoError` belongs to a failed attempt, not an advisory flag. If readiness itself
+fails, [inspect and restore a verified release](#local-rollback--replay). See the
+[matched-export drill](evidence/ROP-037_2026-12-28.md).
+
 ### Check activity before training
 
 For activity alone, use `activity-receipt --by-cutoff` on the original export before transfer

@@ -36,6 +36,7 @@ evidence, branch and PR before implementation.
 - [Consolidate review and test the decision workspace](https://github.com/Palapluem/RetentionOps/issues/61) — ROP-034; [review route](wayfinder/map.md) and [receipt, windows, SHAP and simulator evidence](evidence/ROP-034_2026-12-27.md). Multi-window LR remains offline. A pre-transfer receipt checks dates, not upstream instrumentation or causal impact.
 - [Locate activity delivery differences by cutoff](https://github.com/Palapluem/RetentionOps/issues/63) — ROP-035; [failed replay, matched release and restore evidence](evidence/ROP-035_2026-12-27.md). The original receipt remains the default. Cutoff diagnostics require an opt-in producer receipt.
 - [Verify every feed before replay](https://github.com/Palapluem/RetentionOps/issues/65) — ROP-036; [equal-volume substitutions and recovery](evidence/ROP-036_2026-12-27.md). The full receipt covers normalized revisions, not sender authentication or upstream capture.
+- [Check monthly label deadlines and monitor event inputs](https://github.com/Palapluem/RetentionOps/issues/67) — ROP-037; [matched upstream shifts and late correction](evidence/ROP-037_2026-12-28.md). Input shifts prompt review; late labels block replay.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

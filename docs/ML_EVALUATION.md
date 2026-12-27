@@ -7,14 +7,18 @@ derives values from simulated raw events under docs/EVENT_CONTRACT.md. Neither i
 customer evidence. Late renewal corrections advance label availability and are subject
 to the same cross-cohort label embargo; a label is available no earlier than cutoff +30d.
 
-| Partition | Cutoffs | Latest label maturity | Role |
-|---|---|---|---|
-| Train | 2026-06-30, 2026-07-31 | 2026-08-30 | Fit Logistic Regression, histogram boosting candidates and constant prior |
-| Validation | 2026-08-31 | 2026-09-30 | Select model family and histogram configuration by average precision |
-| Test | 2026-09-30 | 2026-10-30 | Evaluate the frozen selection and reference baselines once |
+| Partition | Cutoff | Earliest mature date | Inclusive deadline | Role |
+|---|---|---|---|---|
+| Train | 2026-06-30 | 2026-07-30 | 2026-07-31 | Fit candidates and constant prior with July |
+| Train | 2026-07-31 | 2026-08-30 | 2026-08-31 | Fit candidates and constant prior with June |
+| Validation | 2026-08-31 | 2026-09-30 | 2026-09-30 | Select by average precision |
+| Test | 2026-09-30 | 2026-10-30 | Evaluation freeze | Evaluate the frozen selection and references once |
 
-An older partition's labels must be available by the next cutoff (equality is allowed at
-day granularity). Freeze defaults to 2026-11-03 and can be set explicitly. Before fitting,
+Labels must be available by the **next monthly cutoff**, including within train. The freeze
+(default 2026-11-03) is also an upper bound for every row. A June correction learned on
+1 August is too late even if the latest label in the combined training partition is unchanged.
+[Event input comparisons](EVENT_CONTRACT.md#input-monitoring-event-input-drift-v1) are
+advisory diagnostics, never inputs to tuning, model selection or a decision to refit. Before fitting,
 reject duplicate customer/cutoff keys and require both classes at every monthly cutoff,
 including June and July separately. Older releases retain their original training protocol. Repeated customer overlap is recorded;
 this is an out-of-time test, not a cold-start/unseen-customer evaluation.

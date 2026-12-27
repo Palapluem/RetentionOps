@@ -7,7 +7,8 @@ authentication and release gates remain open. No cloud resources have been provi
 
 ```text
 Synthetic JSONL → staged validation → immutable source release
-  → known-at-cutoff revisions → point-in-time CSV / typed Parquet features
+  → known-at-cutoff revisions → monthly label deadlines + advisory input comparisons
+  → point-in-time CSV / typed Parquet features
   → train-only Logistic Regression / bounded sklearn histogram boosting candidates
   → validation-only selection → frozen test evaluation + constant-prior reference
   → immutable selected model → atomic features / scores / SHAP / successful run publication
@@ -35,7 +36,7 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 | `/overview` | One-month campaign simulator, ranked fee exposure and holdout metrics |
 | `/risk` | Risk explorer, pinned subscriber details and signed SHAP values |
 | `/cohorts` | Cohort analytics |
-| `/status` | Data & model lineage, source and activity checks, average score contributions |
+| `/status` | Data & model lineage, input shifts, source and activity checks, average score contributions |
 
 All sources and outcomes remain generated synthetic data. Approved real-source access and
 a business ground-truth definition are still open gates.
@@ -43,7 +44,8 @@ a business ground-truth definition are still open gates.
 ### Three-minute review
 
 1. Open **Data & model**. Under **Published data**, check whether all five feeds matched
-   the export. An activity match alone says nothing about missing payments or renewals.
+   the export. Then check **Input shifts**. A delivery can match even if activities were
+   missing before export. Choose **Compare ranges** to see which values changed.
 2. In **Overview**, change the contact group from 10% to 20%. Compare spend and net value,
    then set **Churn prevented** to zero. The spend remains even when the benefit disappears.
    No response rate was learned and no message is sent.
@@ -176,7 +178,18 @@ activity windows. It does not authenticate the sender or detect events never exp
 If verification fails, [inspect the differences](docs/OPERATIONS.md#investigate-a-source-mismatch).
 Never generate a replacement receipt from the damaged copy.
 
-After `delivery: matched`, run this only if you want to train and publish:
+To inspect the inputs **without training**, run:
+
+```bash
+retentionops inspect-inputs --root "$demo" --source-release "$release" --source-receipt "$demo/receipt.json"
+```
+
+This rechecks the export and monthly label deadlines. Compare August and September
+separately with June and July. A volume or distribution flag calls for [review](docs/OPERATIONS.md#investigate-input-shifts),
+not automatic rejection. A late label blocks replay even when delivery matched. Without
+`--source-receipt`, inspection reports `not_checked` for delivery. Neither check saves approval.
+
+Run this separately only if you intend to train and publish:
 
 ```bash
 retentionops run-events --root "$demo" --source-release "$release" --source-receipt "$demo/receipt.json"
@@ -191,8 +204,8 @@ Pipeline attempts** shows [failed comparisons](docs/evidence/rop-036-attempt.png
 
 For the narrower [activity-only check](docs/OPERATIONS.md#check-activity-before-training),
 replace `source-receipt` on the producer with `activity-receipt --by-cutoff` (v2) or
-`activity-receipt` (v1). Use `check-activity` and replace `--source-receipt` with
-`--activity-receipt` on both consumer commands. Do not mix receipts.
+`activity-receipt` (v1). Use `check-activity` and `run-events` with `--activity-receipt`.
+`inspect-inputs` accepts only a full source receipt or no receipt. Do not mix receipts.
 
 Intake validates the staged bytes and atomically publishes a content-addressed release under
 `data/events/`. Replay verifies its checksum and quality manifest before features, training,
@@ -296,6 +309,7 @@ constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest
 ## Project evidence and guides
 
 - [Event and renewal contract](docs/EVENT_CONTRACT.md), [analyst UX](docs/ANALYST_UX.md)
+- [Matched exports, input shifts and a one-day label error](docs/evidence/ROP-037_2026-12-28.md)
 - [Equal-volume delivery failure and recovery](docs/evidence/ROP-036_2026-12-27.md)
 - [Product scope](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md)
 - [Thai learning log](docs/LEARNING_LOG_TH.md), [operations](docs/OPERATIONS.md)
