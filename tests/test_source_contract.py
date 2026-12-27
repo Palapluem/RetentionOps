@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from retentionops.data import (
+    CUTOFFS,
     DEFAULT_AS_OF,
     FEATURES,
     LABEL_HORIZON_DAYS,
@@ -27,6 +28,9 @@ def test_feature_and_source_contracts_match_both_intake_paths(csv_path, tmp_path
     assert feature["version"] == snapshot["schema_version"]
     assert feature["grain"] == ["customer_id", "as_of_date"]
     assert feature["label_horizon_days"] == LABEL_HORIZON_DAYS
+    assert feature["next_cutoff_deadlines"] == {
+        str(a): str(b) for a, b in zip(CUTOFFS[:-1], CUTOFFS[1:], strict=True)
+    }
     assert tuple(feature["features"]) == FEATURES
     assert set(feature["forbidden_model_inputs"]) == Snapshot.model_fields.keys() - set(FEATURES)
     assert feature["source_type"] == snapshot["source_type"] == events["source_type"] == "SYNTHETIC"

@@ -17,5 +17,10 @@
   "temporal_rule": "feature_max_event_at <= source_max_available_at <= as_of_date",
   "label_horizon_days": 30,
   "label_rule": "Seeded simulated Bernoulli churn within 30 days; not KKBox semantics",
-  "maturity_rule": "label_available_at <= explicit evaluation freeze"
+  "maturity_rule": "cutoff + 30 days <= label_available_at <= evaluation freeze; training and serving also require <= next monthly cutoff when present",
+  "next_cutoff_deadlines": {
+    "2026-06-30": "2026-07-31",
+    "2026-07-31": "2026-08-31",
+    "2026-08-31": "2026-09-30"
+  }
 }

@@ -15,11 +15,13 @@ import joblib
 
 from .data import (
     DEFAULT_AS_OF,
+    FEATURE_SCHEMA_SHA256,
     FEATURES,
     SEED,
     canonical_hash,
     generate_snapshots,
     ingest_snapshots,
+    read_manifest,
     sha256_file,
 )
 from .explain import explain_scores
@@ -95,7 +97,7 @@ def run_event_source_pipeline(
 def fit_and_publish(
     root: Path, records: list, source_manifest: dict, seed: int, as_of: date, run_id=None
 ):
-    model, protocol, test, probabilities = train_selected(records, seed)
+    model, protocol, test, probabilities = train_selected(records, seed, freeze=as_of)
     selection = protocol["selection"]
     packages = {
         name: importlib.metadata.version(name)
@@ -145,7 +147,7 @@ def fit_and_publish(
         "dataset_sha256": source_manifest["dataset_sha256"],
         "source_manifest_sha256": canonical_hash(source_manifest),
         "implementation_sha256": implementation_hash(),
-        "feature_schema_sha256": canonical_hash({"features": FEATURES, "schema": 1}),
+        "feature_schema_sha256": FEATURE_SCHEMA_SHA256,
         "packages": packages,
         "python": platform.python_version(),
         "runtime": {"system": platform.system(), "machine": platform.machine()},
@@ -158,9 +160,9 @@ def fit_and_publish(
     model_root.mkdir(parents=True, exist_ok=True)
     release = model_root / version
     if release.exists():
-        manifest = json.loads((release / "manifest.json").read_text())
+        manifest = read_manifest(release / "manifest.json")
         if (
-            manifest["identity"] != identity
+            canonical_hash(manifest["identity"]) != canonical_hash(identity)
             or manifest["model_version"] != version
             or manifest["model_sha256"] != model_sha256
             or sha256_file(release / "model.joblib") != model_sha256

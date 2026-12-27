@@ -11,7 +11,15 @@ from itertools import islice
 from typing import Literal
 
 from .attribution import verify_attributions
-from .data import CUTOFFS, FEATURES, LABEL_HORIZON_DAYS, Snapshot, canonical_hash
+from .data import (
+    CUTOFFS,
+    FEATURE_SCHEMA_SHA256,
+    FEATURES,
+    LABEL_HORIZON_DAYS,
+    Snapshot,
+    canonical_hash,
+    check_label_deadline,
+)
 
 MODEL_PATTERN = r"^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
 CURRENT_PROTOCOL = "temporal-v3-histogram-selection"
@@ -123,7 +131,8 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         if digest.finish(manifest["model_sha256"], scores) != identity["publication_sha256"]:
             raise ValueError("Published content does not match the model identity")
 
-    limits = {"train": CUTOFFS[2], "validation": CUTOFFS[3], "test": freeze}
+    for cohort in cohorts.values():
+        check_label_deadline(cohort.cutoff, cohort.last_label, freeze)
     for name, dates in PARTITIONS.items():
         cutoffs = list(map(str, dates))
         rows = [cohorts[d] for d in cutoffs]
@@ -134,7 +143,6 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
             or recorded["cutoffs"] != cutoffs
             or recorded["rows"] != sum(r.eligible for r in rows)
             or recorded["max_label_available_at"] != str(last_label)
-            or last_label > limits[name]
         ):
             raise ValueError("Published cohort counts or maturity disagree with the manifest")
 
@@ -225,6 +233,8 @@ def _verify_source(manifest: dict) -> None:
         or identity["evaluation_freeze"] != manifest["evaluation_freeze"]
         or source["source_type"] != "SYNTHETIC"
         or manifest["source_type"] != "SYNTHETIC"
+        or manifest.get("not_real_world_performance") is not True
+        or identity["feature_schema_sha256"] != FEATURE_SCHEMA_SHA256
     ):
         raise ValueError("Published source does not match the model identity")
     if "events" not in source:

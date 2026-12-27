@@ -32,6 +32,7 @@ from .data import (
     SEED,
     Snapshot,
     canonical_hash,
+    check_label_deadline,
     manifest_matches,
     parse_source_object,
     read_manifest,
@@ -770,6 +771,8 @@ def prepare_features_from_release(
     event_manifest, snapshots, profiles, quality, activity_summary, delivery = _read_replay(
         root, source_release_id, freeze, activity_receipt, source_receipt
     )
+    for row in snapshots:
+        check_label_deadline(row.as_of_date, row.label_available_at, freeze)
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
