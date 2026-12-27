@@ -25,6 +25,7 @@ from .publication import (
     UnfinishedAttempts,
     verified_publication,
 )
+from .source_delivery import SourceDiagnostic
 from .storage import active_manifest, pinned_manifest
 
 Band = Literal["high", "watch", "low"]
@@ -162,7 +163,9 @@ def risk(
     )
 
 
-def _attach_activity_failures(conn, runs: list[RunInfo]) -> None:
+def _attach_failures(conn, runs: list[RunInfo], *, source: bool) -> None:
+    table = "source_failures" if source else "activity_failures"
+    error = "SourceDeliveryMismatch" if source else "ActivityDeliveryMismatch"
     # Only look up relevant failures on the bounded history page. Bad optional
     # diagnostics must not hide jobs, block score reads or contaminate another run.
     targets = {
@@ -170,7 +173,7 @@ def _attach_activity_failures(conn, runs: list[RunInfo]) -> None:
         for run in runs
         if run.mode == "event-source"
         and run.state == "failed"
-        and run.error_type == "ActivityDeliveryMismatch"
+        and run.error_type == error
         and run.finished_at is not None
         and run.model_version is None
         and run.output_rows is None
@@ -180,7 +183,7 @@ def _attach_activity_failures(conn, runs: list[RunInfo]) -> None:
     placeholders = ",".join("?" for _ in targets)
     try:
         rows = conn.execute(
-            "SELECT run_id, diagnostic, diagnostic_sha256 FROM activity_failures "
+            f"SELECT run_id, diagnostic, diagnostic_sha256 FROM {table} "
             f"WHERE run_id IN ({placeholders}) AND typeof(diagnostic)='text' "
             "AND length(CAST(diagnostic AS BLOB)) <= 4096 "
             "AND typeof(diagnostic_sha256)='text' AND length(CAST(diagnostic_sha256 AS BLOB))=64",
@@ -190,13 +193,15 @@ def _attach_activity_failures(conn, runs: list[RunInfo]) -> None:
             if diagnostic_hash(key, raw) != digest:
                 continue
             try:
-                targets[key].activity_failure = DeliveryDiagnostic.model_validate(
-                    parse_source_object(raw)
-                )
+                detail = parse_source_object(raw)
+                if source:
+                    targets[key].source_failure = SourceDiagnostic.model_validate(detail)
+                else:
+                    targets[key].activity_failure = DeliveryDiagnostic.model_validate(detail)
             except (ValueError, RecursionError):
-                logging.warning("Invalid activity diagnostic omitted")
+                logging.warning("Invalid delivery diagnostic omitted")
     except sqlite3.Error:
-        logging.warning("Activity diagnostics unavailable")
+        logging.warning("Delivery diagnostics unavailable")
 
 
 def jobs(conn) -> JobPage:
@@ -209,7 +214,9 @@ def jobs(conn) -> JobPage:
         )
         runs = [RunInfo(**dict(row)) for row in rows]
         if "activity_failures" in tables:
-            _attach_activity_failures(conn, runs)
+            _attach_failures(conn, runs, source=False)
+        if "source_failures" in tables:
+            _attach_failures(conn, runs, source=True)
         # Count the full set before limiting the example. A newer success cannot close it.
         oldest = conn.execute(
             """SELECT COUNT(*) OVER () AS count, run_id AS oldest_run_id,

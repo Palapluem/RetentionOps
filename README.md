@@ -35,15 +35,15 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 | `/overview` | One-month campaign simulator, ranked fee exposure and holdout metrics |
 | `/risk` | Risk explorer, pinned subscriber details and signed SHAP values |
 | `/cohorts` | Cohort analytics |
-| `/status` | Data & model lineage, activity delivery and average score contributions |
+| `/status` | Data & model lineage, source and activity checks, average score contributions |
 
 All sources and outcomes remain generated synthetic data. Approved real-source access and
 a business ground-truth definition are still open gates.
 
 ### Three-minute review
 
-1. Open **Data & model**. A verified watermark and an unchecked activity feed can coexist.
-   Check whether a producer receipt was supplied before interpreting inactivity.
+1. Open **Data & model**. Under **Published data**, check whether all five feeds matched
+   the export. An activity match alone says nothing about missing payments or renewals.
 2. In **Overview**, change the contact group from 10% to 20%. Compare spend and net value,
    then set **Churn prevented** to zero. The spend remains even when the benefit disappears.
    No response rate was learned and no message is sent.
@@ -154,40 +154,45 @@ campaign ROI. See [local operations](docs/OPERATIONS.md) for enablement and fail
 ## Receive and replay a source in separate stages
 
 Run `retentionops events --customers 650` for the one-command synthetic demo; `retentionops all`
-preserves the earlier snapshot smoke path. To exercise the first pipeline as separate,
-replayable stages:
+preserves the earlier snapshot smoke path. Neither compares deliveries. To check subscriptions,
+activity, failed payments, renewals and cancellations against a separate producer export:
 
 ```bash
 demo=$(mktemp -d)
 retentionops generate-events --root "$demo" --output "$demo/export.jsonl" --customers 650
 # Produce this on the original export, before copying the events to the consumer.
-retentionops activity-receipt --by-cutoff --input "$demo/export.jsonl" --source-id demo-feed \
+retentionops source-receipt --input "$demo/export.jsonl" --source-id demo-feed \
   --complete-through 2026-11-03 > "$demo/receipt.json"
 cp "$demo/export.jsonl" "$demo/delivery.jsonl"
 retentionops ingest-events --root "$demo" --input "$demo/delivery.jsonl" \
   --source-id demo-feed --complete-through 2026-11-03 > "$demo/intake.json"
 release=$(python -c 'import json,sys; print(json.load(sys.stdin)["source_release_id"])' < "$demo/intake.json")
-retentionops check-activity --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
+retentionops check-source --root "$demo" --source-release "$release" --source-receipt "$demo/receipt.json"
 ```
 
-Stop here for a read-only check. `--by-cutoff` on the producer prints a v2 receipt. The
-consumer detects the format automatically. A mismatch names the affected cutoffs when the
-receipt allows a comparison. [Check the delivery](docs/OPERATIONS.md#investigate-a-cutoff-difference)
-before retrying. Without `--by-cutoff`, the producer still emits the original aggregate format.
+**Stop here for a read-only check.** The report counts revisions and logical events per
+feed. `checked_rows` counts eligible subscriber × cutoff pairs. The receipt includes the v2
+activity windows. It does not authenticate the sender or detect events never exported.
+If verification fails, [inspect the differences](docs/OPERATIONS.md#investigate-a-source-mismatch).
+Never generate a replacement receipt from the damaged copy.
 
 After `delivery: matched`, run this only if you want to train and publish:
 
 ```bash
-retentionops run-events --root "$demo" --source-release "$release" --activity-receipt "$demo/receipt.json"
+retentionops run-events --root "$demo" --source-release "$release" --source-receipt "$demo/receipt.json"
 ```
 
 Set `RETENTIONOPS_ROOT="$demo"` when starting the API to inspect this separate run. The CLI
 uses `--root`, not that environment variable. A `run-events` replay without a receipt reports
 `not_checked`, even if an [earlier check](docs/OPERATIONS.md#check-activity-before-training) succeeded.
-Do not create a replacement receipt from a damaged delivery to make the check pass.
-**Data & model** shows [matched cutoff totals](docs/evidence/rop-035-matched.png) for the
-active release. **System → Pipeline attempts** shows [differences from failed replays](docs/evidence/rop-035-attempt.png)
-separately. The read-only check creates no attempt.
+**Data & model** shows [matched feeds](docs/evidence/rop-036-matched.png) and
+[activity by cutoff](docs/evidence/rop-035-matched.png) for the active release. **System →
+Pipeline attempts** shows [failed comparisons](docs/evidence/rop-036-attempt.png) separately.
+
+For the narrower [activity-only check](docs/OPERATIONS.md#check-activity-before-training),
+replace `source-receipt` on the producer with `activity-receipt --by-cutoff` (v2) or
+`activity-receipt` (v1). Use `check-activity` and replace `--source-receipt` with
+`--activity-receipt` on both consumer commands. Do not mix receipts.
 
 Intake validates the staged bytes and atomically publishes a content-addressed release under
 `data/events/`. Replay verifies its checksum and quality manifest before features, training,
@@ -291,6 +296,7 @@ constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest
 ## Project evidence and guides
 
 - [Event and renewal contract](docs/EVENT_CONTRACT.md), [analyst UX](docs/ANALYST_UX.md)
+- [Equal-volume delivery failure and recovery](docs/evidence/ROP-036_2026-12-27.md)
 - [Product scope](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md)
 - [Thai learning log](docs/LEARNING_LOG_TH.md), [operations](docs/OPERATIONS.md)
 - [Cloud onboarding and concrete resource plan](docs/CLOUD_ONBOARDING_TH.md)

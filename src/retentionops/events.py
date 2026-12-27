@@ -37,6 +37,7 @@ from .data import (
     read_manifest,
     sha256_file,
 )
+from .source_delivery import EVENT_SCHEMA, ExportScan, Feed, verify_export
 
 
 class Event(BaseModel):
@@ -45,7 +46,7 @@ class Event(BaseModel):
     event_id: Annotated[str, Field(pattern=r"^SYN-[A-Za-z0-9-]+$")]
     revision: Annotated[int, Field(ge=1)] = 1
     customer_id: Annotated[str, Field(pattern=r"^SYN-[0-9]{5,7}$")]
-    kind: Literal["subscription", "activity", "payment_failed", "renewal", "cancellation"]
+    kind: Feed
     occurred_at: date
     available_at: date
     deleted: bool = False
@@ -172,6 +173,7 @@ def _scan_histories(
     freeze: date | None = None,
     cutoffs: tuple[date, ...] = CUTOFFS,
     profiles: list[activity.Activity] | None = None,
+    export: ExportScan | None = None,
 ) -> tuple[list[Snapshot], dict]:
     if freeze is not None:
         if freeze > complete_through:
@@ -200,6 +202,8 @@ def _scan_histories(
             if not logical_ids.isdisjoint(ids):
                 raise ValueError("Logical event identity changed across customers")
             logical_ids.update(ids)
+            if export is not None:
+                export.add(customer, history)
             if freeze is not None:
                 records.extend(_customer_features(customer, history, freeze, cutoffs, profiles))
         except ValueError as exc:
@@ -227,22 +231,29 @@ def _scan_file(
     complete_through: date,
     freeze: date | None = None,
     profiles: list[activity.Activity] | None = None,
+    export: ExportScan | None = None,
 ) -> tuple[list[Snapshot], dict, str]:
     """Scan source rows once when grouped. Derive snapshots only when a freeze is given."""
     digest = hashlib.sha256()
     try:
         with closing(_iter_events(path, digest)) as events:
-            records, quality = _scan_histories(events, complete_through, freeze, profiles=profiles)
+            records, quality = _scan_histories(
+                events, complete_through, freeze, profiles=profiles, export=export
+            )
     except _InterleavedCustomers:
         # Discard partial observations before regrouping.
         if profiles is not None:
             profiles.clear()
+        if export is not None:
+            export.clear()
     else:
         return records, quality, digest.hexdigest()
 
     digest = hashlib.sha256()
     with closing(_regrouped_events(path, digest)) as ordered:
-        records, quality = _scan_histories(ordered, complete_through, freeze, profiles=profiles)
+        records, quality = _scan_histories(
+            ordered, complete_through, freeze, profiles=profiles, export=export
+        )
     return records, quality, digest.hexdigest()
 
 
@@ -290,7 +301,7 @@ def _source_identity(source_id: str, checksum: str, complete_through: date) -> d
         "source_id": source_id,
         "sha256": checksum,
         "source_type": "SYNTHETIC",
-        "schema_version": "subscription-events-v1",
+        "schema_version": EVENT_SCHEMA,
         "complete_through": str(complete_through),
     }
 
@@ -615,15 +626,25 @@ def prepare_event_dataset(root: Path, customers: int, seed: int, freeze: date):
 
 
 def producer_receipt(
-    path: Path, source_id: str, complete_through: date, freeze: date, *, by_cutoff: bool = False
+    path: Path,
+    source_id: str,
+    complete_through: date,
+    freeze: date,
+    *,
+    by_cutoff: bool = False,
+    full_source: bool = False,
 ) -> dict:
     if not _SOURCE_ID.fullmatch(source_id) or not path.is_file():
         raise ValueError("Expected a valid source ID and producer event file")
     profiles = []
-    rows, _, _ = _scan_file(path, complete_through, freeze, profiles)
+    export = ExportScan() if full_source else None
+    rows, _, _ = _scan_file(path, complete_through, freeze, profiles, export)
     if not rows:
         raise ValueError("No eligible subscription opportunities for activity receipt")
-    return activity.receipt(profiles, source_id, complete_through, freeze, by_cutoff=by_cutoff)
+    windows = activity.receipt(
+        profiles, source_id, complete_through, freeze, by_cutoff=by_cutoff or full_source
+    )
+    return export.receipt(windows) if export is not None else windows
 
 
 class _ReplayInputs(NamedTuple):
@@ -632,27 +653,41 @@ class _ReplayInputs(NamedTuple):
     profiles: list[activity.Activity]
     quality: dict
     activity_summary: dict
+    source_delivery: dict | None
+
+
+def _read_receipt(path: Path, scope: str) -> dict:
+    if not path.is_file():
+        raise ValueError(f"Expected a producer {scope} receipt file")
+    with path.open("rb") as handle:
+        raw = handle.read(4097)
+    if len(raw) > 4096:
+        raise ValueError(f"Expected a producer {scope} receipt of at most 4096 bytes")
+    try:
+        return parse_source_object(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"Invalid producer {scope} receipt manifest") from exc
 
 
 def _read_replay(
-    root: Path, source_release_id: str, freeze: date, activity_receipt: Path | None
+    root: Path,
+    source_release_id: str,
+    freeze: date,
+    activity_receipt: Path | None,
+    source_receipt: Path | None = None,
 ) -> _ReplayInputs:
     """Reconcile immutable inputs for both inspection and publication, without writing a release."""
+    if activity_receipt is not None and source_receipt is not None:
+        raise ValueError("Provide one receipt only; a source receipt includes activity")
+    export = ExportScan() if source_receipt is not None else None
     supplied = None
-    if activity_receipt is not None:
-        if not activity_receipt.is_file():
-            raise ValueError("Expected a producer activity receipt file")
-        with activity_receipt.open("rb") as handle:
-            raw = handle.read(4097)
-        if len(raw) > 4096:
-            raise ValueError("Expected a producer activity receipt of at most 4096 bytes")
-        try:
-            supplied = parse_source_object(raw.decode("utf-8"))
-        except (ValueError, RecursionError) as exc:
-            raise ValueError("Invalid producer activity receipt manifest") from exc
+    if source_receipt is not None:
+        supplied = _read_receipt(source_receipt, "source")
+    elif activity_receipt is not None:
+        supplied = _read_receipt(activity_receipt, "activity")
     source, event_manifest, complete_through = _release_input(root, source_release_id)
     profiles = []
-    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles)
+    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles, export)
     _verify_scan(event_manifest, scanned, checksum)
     profiles.sort(key=attrgetter("customer_id", "as_of_date"))
     if any(
@@ -666,15 +701,20 @@ def _read_replay(
         event_manifest["source_id"],
         complete_through,
         freeze,
-        by_cutoff=supplied is not None and supplied.get("schema") == activity.CUTOFF_SCHEMA,
+        by_cutoff=export is not None
+        or (supplied is not None and supplied.get("schema") == activity.CUTOFF_SCHEMA),
     )
+    delivery = None
+    if export is not None:
+        delivery = verify_export(export.receipt(expected), supplied, source_release_id)
+        supplied = supplied["activity"]
     activity_summary = activity.summary(
         profiles, expected, supplied, source_release_id=source_release_id
     )
     # A valid nonempty source can lose every eligible plan. Compare before rejecting
     # an empty feature set so the affected cutoffs are still visible to the operator.
     quality = _feature_quality(snapshots, scanned, freeze, complete_through, CUTOFFS)
-    return _ReplayInputs(event_manifest, snapshots, profiles, quality, activity_summary)
+    return _ReplayInputs(event_manifest, snapshots, profiles, quality, activity_summary, delivery)
 
 
 def check_activity_delivery(
@@ -684,15 +724,30 @@ def check_activity_delivery(
     if activity_receipt is None:
         raise ValueError("Activity verification requires a producer receipt")
     inputs = _read_replay(root, source_release_id, freeze, activity_receipt)
+    return _checked(inputs, source_release_id, freeze)
+
+
+def check_source_delivery(
+    root: Path, source_release_id: str, freeze: date, source_receipt: Path
+) -> dict:
+    """Check all revisions and the embedded cutoff receipt without a job or publication."""
+    if source_receipt is None:
+        raise ValueError("Source verification requires a producer receipt")
+    inputs = _read_replay(root, source_release_id, freeze, None, source_receipt)
+    return _checked(inputs, source_release_id, freeze)
+
+
+def _checked(inputs: _ReplayInputs, source_release_id: str, freeze: date) -> dict:
+    summary = inputs.source_delivery or {
+        k: inputs.activity_summary[k] for k in ("schema_version", "delivery", "receipt_sha256")
+    }
     return {
         "source_release_id": source_release_id,
         "source_type": inputs.manifest["source_type"],
         "complete_through": inputs.manifest["complete_through"],
         "freeze": str(freeze),
         "checked_rows": len(inputs.profiles),
-        "schema_version": inputs.activity_summary["schema_version"],
-        "delivery": inputs.activity_summary["delivery"],
-        "receipt_sha256": inputs.activity_summary["receipt_sha256"],
+        **summary,
         **(
             {"cutoffs": inputs.activity_summary["cutoffs"]}
             if "cutoffs" in inputs.activity_summary
@@ -702,13 +757,18 @@ def check_activity_delivery(
 
 
 def prepare_features_from_release(
-    root: Path, source_release_id: str, freeze: date, *, activity_receipt: Path | None = None
+    root: Path,
+    source_release_id: str,
+    freeze: date,
+    *,
+    activity_receipt: Path | None = None,
+    source_receipt: Path | None = None,
 ):
     """Derive and atomically publish features from a previously ingested event release."""
     from .data import ingest_snapshots
 
-    event_manifest, snapshots, profiles, quality, activity_summary = _read_replay(
-        root, source_release_id, freeze, activity_receipt
+    event_manifest, snapshots, profiles, quality, activity_summary, delivery = _read_replay(
+        root, source_release_id, freeze, activity_receipt, source_receipt
     )
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
@@ -771,6 +831,7 @@ def prepare_features_from_release(
         **source_manifest,
         "events": event_manifest,
         "activity": activity_summary,
+        **({"source_delivery": delivery} if delivery is not None else {}),
         "activity_parquet_sha256": activity_hash,
         "quality": quality,
         "feature_release_id": feature_release_id,

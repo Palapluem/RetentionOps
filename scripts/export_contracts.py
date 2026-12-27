@@ -10,7 +10,7 @@ from retentionops.events import Event
 # TypeScript expresses shape, not runtime bounds or formats. Anything else must be
 # deliberately supported before it can appear beside a recognized shape.
 ANNOTATIONS = {"title", "description", "default", "examples"}
-CONSTRAINTS = {"format", "minimum", "maximum", "pattern", "maxItems"}
+CONSTRAINTS = {"format", "minimum", "maximum", "pattern", "minItems", "maxItems"}
 
 
 def typescript_type(schema):

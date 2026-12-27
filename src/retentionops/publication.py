@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .data import CUTOFFS
 from .delivery import CutoffTotals, DeliveryDiagnostic
 from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
+from .source_delivery import EVENT_SCHEMA, SourceDelivery, SourceDiagnostic, covers_windows
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -105,6 +106,7 @@ class RunInfo(Contract):
     elapsed_seconds: float | None
     error_type: str | None
     activity_failure: DeliveryDiagnostic | None = None
+    source_failure: SourceDiagnostic | None = None
 
 
 class UnfinishedAttempts(Contract):
@@ -153,6 +155,7 @@ class ModelStatus(Contract):
     source_complete_through: date | None
     quality: dict[str, int | str]
     activity: ActivitySummary | None
+    source_delivery: SourceDelivery | None = None
     mean_abs_shap: dict[str, float] | None
     features: list[str]
     limitations: list[str]
@@ -260,9 +263,25 @@ def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
             )
         ):
             raise ValueError("Activity cutoffs do not reconcile with the published cohorts")
+    delivery = None
+    if "source_delivery" in manifest["source"]:
+        delivery = SourceDelivery.model_validate(manifest["source"]["source_delivery"])
+        if (
+            not events
+            or events["schema_version"] != EVENT_SCHEMA
+            or activity is None
+            or not activity.cutoffs
+            or delivery.activity_receipt_sha256 != activity.receipt_sha256
+            or sum(row.revisions for row in delivery.feeds) != events["rows"]
+            or sum(row.logical_events for row in delivery.feeds)
+            != manifest["source"]["quality"]["logical_events"]
+            or not covers_windows(delivery.feeds, activity.cutoffs)
+        ):
+            raise ValueError("Source delivery does not reconcile with the published release")
     return ModelStatus(
         model_version=manifest["model_version"],
         activity=activity,
+        source_delivery=delivery,
         mean_abs_shap=facts.mean_abs_shap,
         model_family=selection.get("selected_model_family", "logistic_regression"),
         selected_candidate=candidate,

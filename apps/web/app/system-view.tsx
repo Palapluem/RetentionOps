@@ -331,7 +331,10 @@ function SystemContent({ refresh }: { refresh: () => void }) {
   const empty = data.publication_state === "empty";
   const quality = data.publication_state === "ready" ? data.quality_summary : null;
   const latest = data.runs[0];
-  const mismatch = latest?.state === "failed" && latest.error_type === "ActivityDeliveryMismatch";
+  const sourceMismatch = latest?.error_type === "SourceDeliveryMismatch";
+  const mismatch =
+    latest?.state === "failed" &&
+    (sourceMismatch || latest.error_type === "ActivityDeliveryMismatch");
   const verified =
     data.model_artifact_state === "verified" && data.active_release?.publication_sha256;
   return (
@@ -391,8 +394,10 @@ function SystemContent({ refresh }: { refresh: () => void }) {
             : "The latest attempt failed. Check the pipeline history before retrying."}{" "}
           {mismatch && (
             <>
-              Activity delivery did not match the producer receipt. Check the original export and
-              receipt before retrying.{" "}
+              {sourceMismatch
+                ? "Source delivery did not match the producer receipt."
+                : "Activity delivery did not match the producer receipt."}{" "}
+              Check the original export and receipt before retrying.{" "}
             </>
           )}
           {quality && <a href="#pipeline-attempts">View attempts</a>}

@@ -29,7 +29,7 @@ import {
   timestamp,
   type WorkspaceData,
 } from "../lib/data";
-import { ReplayDifferences } from "./activity-delivery";
+import { ReplayDifferences, SourceCheck } from "./activity-delivery";
 import { Campaign } from "./campaign";
 import { featureNames, ModelEvidence, matchesExplanation, ScoreEvidence } from "./model-evidence";
 import { ScrollArea } from "./scroll-area";
@@ -573,6 +573,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
             <dt>Excluded unknown subscriptions</dt>
             <dd>{s.quality.excluded_no_known_subscription ?? "Not available"}</dd>
           </dl>
+          <SourceCheck status={s} cohorts={data.cohorts.items} />
         </section>
         <section className="panel">
           <h2>Model release</h2>
@@ -700,9 +701,11 @@ export function RunHistoryTable({
                 <td>{timestamp(run.started_at)}</td>
                 <td>
                   {runNames[run.mode] || run.mode}
-                  {run.state === "failed" && run.error_type === "ActivityDeliveryMismatch" && (
-                    <small>Run {run.run_id.slice(0, 8)}</small>
-                  )}
+                  {run.state === "failed" &&
+                    (run.error_type === "ActivityDeliveryMismatch" ||
+                      run.error_type === "SourceDeliveryMismatch") && (
+                      <small>Run {run.run_id.slice(0, 8)}</small>
+                    )}
                   <small className="run-meta">{timestamp(run.started_at)}</small>
                   {run.error_type && <small className="run-meta">Error: {run.error_type}</small>}
                 </td>

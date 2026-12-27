@@ -7,12 +7,13 @@ import {
   type WorkspaceData,
 } from "../lib/data";
 import type { components } from "../lib/schema";
+import { digest, feedNames, validFeedDifferences, validSource } from "../lib/source-delivery";
 import { ScrollArea } from "./scroll-area";
 
 type Run = JobPage["items"][number];
 type Counts = components["schemas"]["WindowCounts"];
 type Difference = components["schemas"]["CutoffDifference"];
-const digest = /^[a-f0-9]{64}$/;
+type FeedChange = components["schemas"]["FeedDifference"];
 const cutoffs = ["2026-06-30", "2026-07-31", "2026-08-31", "2026-09-30"];
 
 function validCounts(row: Counts) {
@@ -42,23 +43,25 @@ function validDifference(row: Difference) {
 }
 
 function diagnostic(run: Run) {
-  const evidence = run.activity_failure;
+  const source = run.error_type === "SourceDeliveryMismatch" ? run.source_failure : null;
+  const activity = run.error_type === "ActivityDeliveryMismatch" ? run.activity_failure : null;
+  const evidence = source ?? activity;
   if (
     !evidence ||
+    (run.source_failure && run.activity_failure) ||
     run.mode !== "event-source" ||
     run.state !== "failed" ||
-    run.error_type !== "ActivityDeliveryMismatch" ||
     !run.finished_at ||
     run.model_version !== null ||
     run.output_rows !== null ||
     typeof evidence.source_release_id !== "string" ||
-    typeof evidence.receipt_sha256 !== "string" ||
     !/^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$/.test(evidence.source_release_id) ||
-    !digest.test(evidence.receipt_sha256)
+    !digest(evidence.receipt_sha256)
   )
     return null;
-  const rows = evidence.differences;
-  if (!Array.isArray(rows) || !rows.length || rows.length > cutoffs.length) return null;
+  const rows = source ? source.cutoffs : activity?.differences;
+  if (!Array.isArray(rows) || (!source && !rows.length) || rows.length > cutoffs.length)
+    return null;
   let previous = -1;
   for (const row of rows) {
     if (!validDifference(row)) return null;
@@ -66,7 +69,44 @@ function diagnostic(run: Run) {
     if (index <= previous) return null;
     previous = index;
   }
-  return evidence;
+  if (source && !validFeedDifferences(source)) return null;
+  return {
+    source_release_id: evidence.source_release_id,
+    receipt_sha256: evidence.receipt_sha256,
+    cutoffs: rows,
+    feeds: source?.differences,
+  };
+}
+
+function FeedRow({ row }: { row: FeedChange }) {
+  const delta = row.received - row.producer;
+  return (
+    <div>
+      <dt>{feedNames[row.feed]}</dt>
+      <dd>
+        <strong>
+          {row.reason === "keys"
+            ? "Different revision keys"
+            : row.reason === "payload"
+              ? "Same keys, different contents"
+              : `${number(Math.abs(delta))} ${delta < 0 ? "fewer" : "more"} revision${Math.abs(delta) === 1 ? "" : "s"}`}
+        </strong>
+        <span className="replay-counts">
+          Revisions:{" "}
+          <span>
+            {number(row.producer)} producer · {number(row.received)} received
+          </span>
+        </span>
+      </dd>
+      <dd>
+        {row.reason === "volume"
+          ? "Check missing or extra records, including corrections."
+          : row.reason === "keys"
+            ? "Compare subscribers, event IDs and revision numbers."
+            : "Check dates, values and deletion flags on the same revisions."}
+      </dd>
+    </div>
+  );
 }
 
 const guidance = {
@@ -87,15 +127,21 @@ export function ReplayDifferences({ runs }: { runs: Run[] }) {
   return runs.map((run, index) => {
     const evidence = diagnostic(run);
     if (!evidence) return null;
-    const count = evidence.differences.length;
+    const count = evidence.cutoffs.length;
+    const feeds = evidence.feeds;
     return (
       <details className="replay-differences" key={run.run_id} open={index === 0}>
         <summary>
           Failed replay {run.run_id.slice(0, 8)} · {timestamp(run.started_at)} ·{" "}
-          {count === 1 ? "1 cutoff differs" : `${count} cutoffs differ`}
+          {feeds && (feeds.length === 1 ? "1 feed differs" : `${feeds.length} feeds differ`)}
+          {feeds && count > 0 && " · "}
+          {count > 0 && (count === 1 ? "1 cutoff differs" : `${count} cutoffs differ`)}
         </summary>
         <dl>
-          {evidence.differences.map(({ cutoff, kind, producer, received }) => {
+          {feeds?.map((row) => (
+            <FeedRow row={row} key={row.feed} />
+          ))}
+          {evidence.cutoffs.map(({ cutoff, kind, producer, received }) => {
             const field = kind === "population" ? "eligible" : "active_days";
             const unit = kind === "population" ? "Eligible subscribers" : "Active days";
             return (
@@ -115,13 +161,15 @@ export function ReplayDifferences({ runs }: { runs: Run[] }) {
             );
           })}
         </dl>
-        <p className="caption">
-          Each window covers up to 90 days. A subscriber’s active day can appear in more than one
-          window. Do not add these totals.
-        </p>
+        {count > 0 && (
+          <p className="caption">
+            Each window covers up to 90 days. A subscriber’s active day can appear in more than one
+            window. Do not add these totals.
+          </p>
+        )}
         <p>
           Check the original export and receipt. Ingest the corrected delivery and run{" "}
-          <code>check-activity</code> before replaying.
+          <code>{feeds ? "check-source" : "check-activity"}</code> before replaying.
         </p>
         <details className="replay-ids">
           <summary>Failed attempt identifiers</summary>
@@ -145,19 +193,12 @@ export function ReplayDifferences({ runs }: { runs: Run[] }) {
   });
 }
 
-export function ActivityCheck({
-  status,
-  cohorts,
-}: {
-  status: WorkspaceData["status"];
-  cohorts: Cohort[];
-}) {
+type Release = { status: WorkspaceData["status"]; cohorts: Cohort[] };
+
+function activityState({ status, cohorts }: Release) {
   const a = status.event_release_id ? status.activity : null;
   const rows = a?.cutoffs;
-  const matched =
-    a?.delivery === "matched" &&
-    typeof a.receipt_sha256 === "string" &&
-    digest.test(a.receipt_sha256);
+  const matched = a?.delivery === "matched" && digest(a.receipt_sha256);
   const invalid =
     (a && !matched && (a.delivery !== "not_checked" || a.receipt_sha256 !== null)) ||
     (rows != null &&
@@ -180,6 +221,65 @@ export function ActivityCheck({
             row.active_days > days30 + 60 * row.eligible
           );
         })));
+  return { a, rows, matched, invalid };
+}
+
+export function SourceCheck(props: Release) {
+  const { status } = props;
+  const source = status.source_delivery;
+  if (source == null)
+    return status.event_release_id ? (
+      <p className="caption">
+        No full export check recorded. Activity alone cannot verify payments or renewals.
+      </p>
+    ) : null;
+  const { matched, invalid } = activityState(props);
+  if (invalid || !matched || !validSource(source, status))
+    return (
+      <p role="alert">
+        Full export evidence does not reconcile with this release. Refresh to check again.
+      </p>
+    );
+  return (
+    <details className="hash-details matched-cutoffs">
+      <summary>All five feeds match the producer export</summary>
+      <ScrollArea label="Matched source feeds">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Feed</th>
+              <th scope="col">Events</th>
+              <th scope="col">Revisions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {source.feeds.map((row) => (
+              <tr key={row.feed}>
+                <th scope="row">{feedNames[row.feed]}</th>
+                <td>{number(row.logical_events)}</td>
+                <td>{number(row.revisions)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollArea>
+      <p className="caption">
+        Revisions include corrections and deletions. A match cannot detect events missing before
+        export or verify who sent the receipt.
+      </p>
+      <dl className="lineage">
+        <dt>Source receipt SHA-256</dt>
+        <dd>
+          <code>{source.receipt_sha256}</code>
+        </dd>
+      </dl>
+    </details>
+  );
+}
+
+export function ActivityCheck(props: Release) {
+  const { status } = props;
+  const { a, rows, matched, invalid } = activityState(props);
   return (
     <section className="panel activity-check" aria-labelledby="delivery-title">
       <h2 id="delivery-title">Activity delivery</h2>

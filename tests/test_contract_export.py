@@ -35,6 +35,8 @@ def test_nullable_arrays_enums_and_required_fields():
             "id": {"type": "string"},
             "values": {
                 "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
                 "items": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
             },
             "mode": {"enum": ["synthetic", "historical"]},

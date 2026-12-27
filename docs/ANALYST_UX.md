@@ -103,6 +103,13 @@ each row keeps the date, counts and suggested check together. In **Data & model*
 90-day totals overlap. They are not the 30-day means on the Cohorts page. Neither a mismatch
 nor a fall in activity establishes a cause. [Recovery steps](OPERATIONS.md#investigate-a-cutoff-difference).
 
+Under **Published data**, expand [All five feeds match the producer export](evidence/rop-036-matched.png)
+to compare logical events and revisions. A correction adds a revision, not another logical
+event. With no full check recorded, a matched activity panel does not verify payments or
+renewals. A [failed source check during replay](evidence/rop-036-attempt.png) names the
+affected feeds and any changed activity windows. Two deliveries can share a receipt, so
+use the received source ID and run ID to [investigate](OPERATIONS.md#investigate-a-source-mismatch).
+
 **Generate insight** is optional. Ollama receives allowlisted synthetic aggregates, not the
 curve, the chosen capacity, or subscriber records. The API constructs the observations from
 approved IDs. The browser checks release identity and moves focus to existing evidence for
