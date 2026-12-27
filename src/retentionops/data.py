@@ -30,7 +30,13 @@ class LabelEmbargoError(ValueError):
     """A renewal correction became available too late for its cohort."""
 
 
+def _check_label_horizon(cutoff: date, available: date) -> None:
+    if (available - cutoff).days < LABEL_HORIZON_DAYS:
+        raise ValueError("Invalid label horizon")
+
+
 def check_label_deadline(cutoff: date, available: date, freeze: date) -> None:
+    _check_label_horizon(cutoff, available)
     # Pooling the training months must never extend the first month's deadline.
     deadline = min(_NEXT_CUTOFF.get(cutoff, freeze), freeze)
     if available > deadline:
@@ -59,8 +65,7 @@ class Snapshot(BaseModel):
     def temporal_contract(self) -> Snapshot:
         if not self.feature_max_event_at <= self.source_max_available_at <= self.as_of_date:
             raise ValueError("Future feature event or availability beyond cutoff")
-        if (self.label_available_at - self.as_of_date).days < LABEL_HORIZON_DAYS:
-            raise ValueError("Invalid label horizon")
+        _check_label_horizon(self.as_of_date, self.label_available_at)
         return self
 
 

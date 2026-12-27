@@ -28,6 +28,13 @@ def test_monthly_deadline_is_inclusive_even_inside_train(csv_path, cutoff, deadl
         temporal_split(rows)
 
 
+def test_training_rechecks_the_lower_bound_on_a_modified_snapshot(csv_path):
+    rows = read_snapshots(csv_path)
+    rows[0].label_available_at = rows[0].as_of_date + timedelta(days=29)
+    with pytest.raises(ValueError, match="horizon"):
+        temporal_split(rows)
+
+
 def test_explicit_freeze_controls_last_cutoff_only(csv_path):
     rows = read_snapshots(csv_path)
     later = date(2026, 11, 8)
@@ -57,6 +64,11 @@ def test_matching_export_with_late_june_correction_stops_before_staging(publicat
     key = events.ingest_event_source(raw, root, "late", DEFAULT_AS_OF)["source_release_id"]
     assert events.check_source_delivery(root, key, DEFAULT_AS_OF, receipt)["delivery"] == "matched"
     before = set((root / "data").rglob("*"))
+    with pytest.raises(ValueError, match="embargo.*2026-06-30.*2026-07-31"):
+        events.inspect_inputs(root, key, DEFAULT_AS_OF, source_receipt=receipt)
+    assert (
+        TestClient(create_app(root)).get("/api/v1/jobs").json()["items"][0]["state"] == "succeeded"
+    )
     monkeypatch.setattr(
         pipeline, "fit_and_publish", lambda *a, **kw: pytest.fail("late cohort reached fitting")
     )
@@ -77,6 +89,19 @@ def test_serving_checks_individual_month_even_without_a_legacy_digest(publicatio
             "UPDATE feature_snapshots SET snapshot=json_set(snapshot,'$.label_available_at','2026-08-01') WHERE as_of_date='2026-06-30'"
         )
         with pytest.raises(ValueError, match="embargo"):
+            cohort_rows(conn, manifest)
+
+
+def test_legacy_snapshot_cannot_hide_a_late_date_behind_a_duplicate_field(publication):
+    root, manifest = publication
+    del manifest["identity"]["publication_sha256"]
+    with sqlite3.connect(root / "artifacts/serving.sqlite") as conn:
+        conn.execute(
+            "UPDATE feature_snapshots SET snapshot=? || substr(snapshot, 2) "
+            "WHERE as_of_date='2026-06-30'",
+            ('{"label_available_\\u0061t":"2026-08-01",',),
+        )
+        with pytest.raises(ValueError, match="Duplicate JSON field"):
             cohort_rows(conn, manifest)
 
 

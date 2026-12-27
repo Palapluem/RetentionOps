@@ -5,6 +5,7 @@ from pathlib import Path
 
 from retentionops.api import create_app
 from retentionops.data import Snapshot
+from retentionops.drift import InputInspection, policy
 from retentionops.events import Event
 
 # TypeScript expresses shape, not runtime bounds or formats. Anything else must be
@@ -78,10 +79,12 @@ def main():
         ("openapi.json", openapi),
         ("synthetic_snapshot.schema.json", Snapshot.model_json_schema()),
         ("subscription_event.schema.json", Event.model_json_schema()),
+        ("input_inspection.schema.json", InputInspection.model_json_schema()),
     ):
         (contracts / name).write_text(json.dumps(schema, indent=2) + "\n")
     target = contracts.parent / "apps/web/lib/schema.d.ts"
     target.write_text(types)
+    target.with_name("input-drift-policy.json").write_text(json.dumps(policy(), indent=2) + "\n")
 
 
 if __name__ == "__main__":

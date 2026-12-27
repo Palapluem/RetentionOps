@@ -38,6 +38,7 @@ from .data import (
     read_manifest,
     sha256_file,
 )
+from .drift import InputDrift, InputInspection, InputMonitor
 from .source_delivery import EVENT_SCHEMA, ExportScan, Feed, verify_export
 
 
@@ -365,7 +366,7 @@ def _release_input(root: Path, source_release_id: str) -> tuple[Path, dict, date
         manifest.get("source_release_id") != source_release_id
         or source_id != release_match.group("source")
         or manifest.get("source_type") != "SYNTHETIC"
-        or manifest.get("schema_version") != "subscription-events-v1"
+        or manifest.get("schema_version") != EVENT_SCHEMA
     ):
         raise ValueError("Event source release identity or contract does not match its manifest")
     try:
@@ -757,6 +758,31 @@ def _checked(inputs: _ReplayInputs, source_release_id: str, freeze: date) -> dic
     }
 
 
+def _monitor_inputs(snapshots: list[Snapshot], freeze: date) -> InputDrift:
+    monitor = InputMonitor()
+    for row in snapshots:
+        check_label_deadline(row.as_of_date, row.label_available_at, freeze)
+        monitor.add(row)
+    return monitor.report()
+
+
+def inspect_inputs(
+    root: Path, source_release_id: str, freeze: date, *, source_receipt: Path | None = None
+) -> dict:
+    """Inspect an event release before staging. No job, model, or approval state."""
+    inputs = _read_replay(root, source_release_id, freeze, None, source_receipt)
+    proof = inputs.source_delivery
+    return InputInspection(
+        source_release_id=source_release_id,
+        source_type=inputs.manifest["source_type"],
+        complete_through=inputs.manifest["complete_through"],
+        freeze=str(freeze),
+        delivery="matched" if proof else "not_checked",
+        receipt_sha256=proof["receipt_sha256"] if proof else None,
+        input_drift=_monitor_inputs(inputs.snapshots, freeze),
+    ).model_dump(mode="json")
+
+
 def prepare_features_from_release(
     root: Path,
     source_release_id: str,
@@ -771,8 +797,7 @@ def prepare_features_from_release(
     event_manifest, snapshots, profiles, quality, activity_summary, delivery = _read_replay(
         root, source_release_id, freeze, activity_receipt, source_receipt
     )
-    for row in snapshots:
-        check_label_deadline(row.as_of_date, row.label_available_at, freeze)
+    monitoring = _monitor_inputs(snapshots, freeze)
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
@@ -833,6 +858,7 @@ def prepare_features_from_release(
     source_manifest = {
         **source_manifest,
         "events": event_manifest,
+        "input_drift": monitoring.model_dump(mode="json"),
         "activity": activity_summary,
         **({"source_delivery": delivery} if delivery is not None else {}),
         "activity_parquet_sha256": activity_hash,

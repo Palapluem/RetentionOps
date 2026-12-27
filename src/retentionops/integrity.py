@@ -19,7 +19,10 @@ from .data import (
     Snapshot,
     canonical_hash,
     check_label_deadline,
+    parse_source_object,
 )
+from .drift import InputMonitor
+from .source_delivery import EVENT_SCHEMA
 
 MODEL_PATTERN = r"^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$"
 CURRENT_PROTOCOL = "temporal-v3-histogram-selection"
@@ -102,6 +105,7 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         raise ValueError("Publication does not follow the temporal split")
 
     identity = manifest["identity"]
+    monitor = InputMonitor() if "input_drift" in source else None
     digest = _PublicationDigest() if "publication_sha256" in identity else None
     version = (manifest["model_version"],)
     for stored in conn.execute(
@@ -109,13 +113,22 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         "WHERE model_version=? ORDER BY customer_id, as_of_date",
         version,
     ):
+        customer, cutoff, raw = stored
         if digest is not None:
             digest.add_row(stored)  # Original stored text, never a reserialized Snapshot.
-        customer, cutoff, raw = stored
+        else:
+            # Legacy rows lack a digest of the serializer's exact output. SQLite and
+            # Pydantic disagree on which duplicate JSON key wins.
+            try:
+                parse_source_object(raw)
+            except RecursionError as exc:
+                raise ValueError("Invalid legacy snapshot") from exc
         cohort = cohorts[cutoff]
         row = Snapshot.model_validate_json(raw, strict=True)
         if row.customer_id != customer or row.as_of_date != cohort.cutoff:
             raise ValueError("Feature key disagrees with its stored observation")
+        if monitor is not None:
+            monitor.add(row)
         cohort.eligible += 1
         cohort.churned += row.churn_30d
         cohort.active_days += row.active_days_30d
@@ -131,8 +144,16 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         if digest.finish(manifest["model_sha256"], scores) != identity["publication_sha256"]:
             raise ValueError("Published content does not match the model identity")
 
+    if monitor is not None and (
+        not isinstance(source.get("events"), dict)
+        or source["events"].get("schema_version") != EVENT_SCHEMA
+        or canonical_hash(monitor.report().model_dump(mode="json"))
+        != canonical_hash(source["input_drift"])
+    ):
+        raise ValueError("Input drift evidence does not match verified event features")
     for cohort in cohorts.values():
-        check_label_deadline(cohort.cutoff, cohort.last_label, freeze)
+        if cohort.eligible:
+            check_label_deadline(cohort.cutoff, cohort.last_label, freeze)
     for name, dates in PARTITIONS.items():
         cutoffs = list(map(str, dates))
         rows = [cohorts[d] for d in cutoffs]

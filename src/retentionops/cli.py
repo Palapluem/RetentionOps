@@ -12,6 +12,7 @@ from .events import (
     check_source_delivery,
     generate_events,
     ingest_event_source,
+    inspect_inputs,
     producer_receipt,
 )
 from .recovery import list_releases, restore_release
@@ -32,6 +33,7 @@ def main() -> None:
             "check-activity",
             "source-receipt",
             "check-source",
+            "inspect-inputs",
             "releases",
             "restore-release",
             "publish-gcp",
@@ -51,7 +53,9 @@ def main() -> None:
         "--activity-receipt", type=Path, help="Required for check-activity; optional for run-events"
     )
     receipts.add_argument(
-        "--source-receipt", type=Path, help="Full producer export for check-source or run-events"
+        "--source-receipt",
+        type=Path,
+        help="Full producer receipt for check-source, inspect-inputs or run-events",
     )
     parser.add_argument(
         "--by-cutoff",
@@ -73,8 +77,12 @@ def main() -> None:
         parser.error("--by-cutoff requires activity-receipt")
     if args.activity_receipt is not None and args.command not in ("run-events", "check-activity"):
         parser.error("--activity-receipt requires run-events or check-activity")
-    if args.source_receipt is not None and args.command not in ("run-events", "check-source"):
-        parser.error("--source-receipt requires run-events or check-source")
+    if args.source_receipt is not None and args.command not in (
+        "run-events",
+        "check-source",
+        "inspect-inputs",
+    ):
+        parser.error("--source-receipt requires run-events or check-source or inspect-inputs")
     if args.command != "restore-release" and (args.model_version or args.expected_active):
         parser.error("--model-version and --expected-active require restore-release")
     try:
@@ -154,6 +162,12 @@ def main() -> None:
                 args.as_of,
                 by_cutoff=args.by_cutoff,
                 full_source=args.command == "source-receipt",
+            )
+        elif args.command == "inspect-inputs":
+            if args.source_release is None:
+                parser.error("inspect-inputs requires --source-release")
+            result = inspect_inputs(
+                root, args.source_release, args.as_of, source_receipt=args.source_receipt
             )
         elif args.command == "check-source":
             if args.source_release is None or args.source_receipt is None:

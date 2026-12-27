@@ -1321,6 +1321,73 @@
         ],
         "title": "ExposurePoint"
       },
+      "FeatureShift": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "enum": [
+              "active_days_30d",
+              "payment_failures_90d",
+              "tenure_months",
+              "monthly_fee",
+              "auto_renew"
+            ],
+            "title": "Feature"
+          },
+          "edges": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Edges"
+          },
+          "reference_counts": {
+            "items": {
+              "type": "integer",
+              "maximum": 22200000.0,
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Reference Counts"
+          },
+          "observed_counts": {
+            "items": {
+              "type": "integer",
+              "maximum": 22200000.0,
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Observed Counts"
+          },
+          "distance": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Distance"
+          },
+          "review": {
+            "type": "boolean",
+            "title": "Review"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "feature",
+          "edges",
+          "reference_counts",
+          "observed_counts",
+          "distance",
+          "review"
+        ],
+        "title": "FeatureShift"
+      },
       "FeedDifference": {
         "properties": {
           "feed": {
@@ -1443,6 +1510,53 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Health"
+      },
+      "InputDrift": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "event-input-drift-v1",
+            "title": "Schema Version"
+          },
+          "minimum_rows": {
+            "type": "integer",
+            "const": 100,
+            "title": "Minimum Rows"
+          },
+          "review_percent": {
+            "type": "integer",
+            "const": 20,
+            "title": "Review Percent"
+          },
+          "reference": {
+            "items": {
+              "$ref": "#/components/schemas/MonthSize"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Reference"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/MonthShift"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Comparisons"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "minimum_rows",
+          "review_percent",
+          "reference",
+          "comparisons"
+        ],
+        "title": "InputDrift"
       },
       "InsightObservation": {
         "properties": {
@@ -1839,6 +1953,16 @@
               }
             ]
           },
+          "input_drift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputDrift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mean_abs_shap": {
             "anyOf": [
               {
@@ -1913,6 +2037,82 @@
           "unfinished"
         ],
         "title": "ModelStatus"
+      },
+      "MonthShift": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          },
+          "rows": {
+            "type": "integer",
+            "maximum": 11100000.0,
+            "minimum": 0.0,
+            "title": "Rows"
+          },
+          "volume_change": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Change"
+          },
+          "volume_review": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Review"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureShift"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Features"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "rows",
+          "volume_change",
+          "volume_review",
+          "features"
+        ],
+        "title": "MonthShift"
+      },
+      "MonthSize": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          },
+          "rows": {
+            "type": "integer",
+            "maximum": 11100000.0,
+            "minimum": 0.0,
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "rows"
+        ],
+        "title": "MonthSize"
       },
       "Overview": {
         "properties": {
