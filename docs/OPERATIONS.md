@@ -122,6 +122,35 @@ check the source release, freeze and producer receipt. Missing required flags ex
 No check records a job, writes a feature release or changes the active model. A match is
 not saved approval: pass the receipt to `run-events` so it rechecks the actual inputs.
 
+### Investigate a cutoff difference
+
+Generate `activity-receipt --by-cutoff` on the original export **before transfer**. Do not
+add that flag to `check-activity` or `run-events`. Both recognize the receipt version. On a
+mismatch both exit 1, leave stdout empty and report the comparison on stderr when possible.
+A check alone leaves no job. A failed replay appears under **System → Pipeline attempts**
+and in the ten most recent `/api/v1/jobs` entries.
+
+1. Match the short run reference in **Failed replay** to the history row. Expand **Failed
+   attempt identifiers** for the full run ID, received source release and receipt digest.
+   Compare those with your intake and producer records, not with the active model's source.
+2. Read each cutoff independently. Windows overlap, so one lost day can affect several rows.
+
+   | Difference | Check first |
+   |---|---|
+   | `population` | Eligible subscriptions and plan start dates. Even with equal counts, the keys or exposed days can differ. Do not interpret a change in activity volume yet. |
+   | `day_total` | Missing or extra subscriber-days, availability and corrections. Repeated events on the same date count once per subscriber. |
+   | `day_pattern` | Which dates belong to each subscriber. Equal totals do not establish the same history. |
+   | No cutoff details | Check the original receipt version, source ID, watermark, freeze and file integrity. A v1 receipt has no breakdown. Optional stored details can also be unavailable. |
+
+3. Preserve both files. Recover the correct export from the producer, ingest the corrected
+   delivery and check the returned release against the original receipt. Never edit an
+   immutable release or regenerate a receipt from the failed delivery. Only replay with
+   `--activity-receipt` after a match. Check `/ready` and the active version separately.
+
+**Data & model → Activity delivery → Matched activity by cutoff** refers only to the active
+publication. An older failed replay can remain in history after a successful retry or restore.
+[Observed example and recovery drill](evidence/ROP-035_2026-12-27.md).
+
 ### Optional cloud publication (requires owner-approved resources)
 
 `retentionops publish-gcp` explicitly copies one locally validated synthetic source release to

@@ -11,6 +11,7 @@
 | Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
 | Activity receipt | Independent pre-transfer export, missing date, equal-count substitution, regrouping, revision boundaries and damaged Parquet. No fitting on mismatch. |
+| Cutoff diagnostics | Independently count subscriber-days, change eligibility or exposure, move dates between subscribers, test receipt corruption and full transaction rollback, then restore both versions. [ROP-035](evidence/ROP-035_2026-12-27.md) |
 | SHAP | Compare both estimator families against all 120 feature orders; check score sums, background selection, changed rows, absent table and late writes during activation/restore. |
 | Campaign | Verify all 20 fee prefixes, ties and label independence. Rebuild scenarios from paginated API rows; check invalid, no-spend and unreachable cases, keyboard and stale versions. |
 | Local AI | Inspect the serialized aggregate allowlist, reject redirects and invalid selections, switch or damage a release mid-request, and verify refresh, identity checks and keyboard access to evidence |
@@ -44,10 +45,10 @@ independent of score readiness so the operational UI can show a first failed sou
 ## Decision workspace
 
 ```bash
-python -m pytest -W error -q tests/test_{review_stack,activity_delivery,explanations,activation,review_queue}.py
+python -m pytest -W error -q tests/test_{review_stack,activity_delivery,cutoff_receipts,explanations,activation,review_queue}.py
 python -m scripts.stress_activity --multi-window --full --details
 # From a built workspace with the Python environment still active:
-npm --prefix apps/web run test:e2e -- tests/decision.spec.ts
+npm --prefix apps/web run test:e2e -- tests/decision.spec.ts tests/delivery.spec.ts
 ```
 
 See [ROP-034](evidence/ROP-034_2026-12-27.md) for the frozen protocol, results and

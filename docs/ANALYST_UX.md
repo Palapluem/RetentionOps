@@ -95,6 +95,14 @@ when the model is not eligible for restore. `running` is a recorded state, not a
 Source attempts count event revisions; model attempts count scored subscribers. Cloud and
 authentication remain unconfigured. Snapshot runs have no event watermark.
 
+A [failed replay](evidence/rop-035-attempt.png) and a [matched active release](evidence/rop-035-matched.png)
+can appear together. Follow **View attempts** and match the short run ID. The latest failed
+comparison opens automatically; earlier comparisons stay collapsed. On a [phone](evidence/rop-035-mobile.png),
+each row keeps the date, counts and suggested check together. In **Data & model**, expand
+**Matched activity by cutoff** for the active release's distinct subscriber-days. These
+90-day totals overlap. They are not the 30-day means on the Cohorts page. Neither a mismatch
+nor a fall in activity establishes a cause. [Recovery steps](OPERATIONS.md#investigate-a-cutoff-difference).
+
 **Generate insight** is optional. Ollama receives allowlisted synthetic aggregates, not the
 curve, the chosen capacity, or subscriber records. The API constructs the observations from
 approved IDs. The browser checks release identity and moves focus to existing evidence for
