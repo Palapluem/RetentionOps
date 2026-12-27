@@ -173,6 +173,53 @@ jobs:
           assert [(r['mode'], r['state']) for r in state['runs'][:2]] == [
               ('restore-release', 'succeeded'), ('restore-release', 'failed')]
           PY
+      - name: Reject a missing renewal while serving the checked export
+        run: |
+          docker compose run --rm -T pipeline python - <<'PY'
+          import json, subprocess, tempfile
+          from pathlib import Path
+          def run(*args, expected=0):
+              result = subprocess.run(['retentionops', *args, '--root', '/workspace'], capture_output=True)
+              assert result.returncode == expected, result.stderr
+              if expected:
+                  assert not result.stdout and b'renewal:' in result.stderr
+                  return result.stderr
+              return json.loads(result.stdout)
+          with tempfile.TemporaryDirectory() as scratch:
+              original, receipt, delivery = [Path(scratch) / f for f in ('original', 'receipt', 'delivery')]
+              scope = ('--source-id', 'transfer', '--complete-through', '2026-11-03')
+              run('generate-events', '--output', original, '--customers', '150')
+              receipt.write_text(json.dumps(run('source-receipt', '--input', original, *scope)))
+              delivery.write_bytes(original.read_bytes())
+              def receive():
+                  key = run('ingest-events', '--input', delivery, *scope)['source_release_id']
+                  return '--source-release', key, '--source-receipt', receipt
+              good = receive()
+              checked = run('check-source', *good)
+              assert checked['delivery'] == 'matched' and checked['checked_rows'] == 600
+              run('run-events', *good)
+              lines = original.read_bytes().splitlines(keepends=True)
+              lines.remove(next(line for line in lines if json.loads(line)['kind'] == 'renewal'))
+              delivery.write_bytes(b''.join(lines))
+              bad = receive()
+              assert run('check-source', *bad, expected=1) == run('run-events', *bad, expected=1)
+          PY
+          python3 - <<'PY'
+          import json, urllib.request
+          with urllib.request.urlopen('http://127.0.0.1:3000/api/retention/workspace?limit=1', timeout=10) as response:
+              workspace = json.load(response)
+          status = workspace['status']
+          active = status['source_delivery']
+          failed, intake, published = status['runs'][:3]
+          assert [r['mode'] for r in (failed, intake, published)] == ['event-source', 'source-intake', 'event-source']
+          assert failed['state'] == 'failed' and failed['activity_failure'] is None
+          diagnostic = failed['source_failure']
+          assert active['delivery'] == 'matched' and diagnostic['receipt_sha256'] == active['receipt_sha256']
+          assert diagnostic['source_release_id'] != status['event_release_id']
+          assert [row['feed'] for row in diagnostic['differences']] == ['renewal'] and not diagnostic['cutoffs']
+          assert workspace['risk']['model_version'] == published['model_version'] == status['model_version']
+          assert workspace['risk']['total'] == 150
+          PY
       - if: always()
         run: docker compose logs api
       - if: always()
