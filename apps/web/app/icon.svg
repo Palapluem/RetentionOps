@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <title>RetentionOps</title>
+  <rect width="32" height="32" rx="6" fill="#224dd4"/>
+  <path d="M4 29V4h13a9 9 0 1 1 0 18h-1l7 7M11 29V11h6a2 2 0 1 1 0 4h-6" transform="translate(4 3) scale(.8)" stroke="white" stroke-width="4"/>
+</svg>

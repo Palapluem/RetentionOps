@@ -25,6 +25,20 @@ function readyInsight(system: SystemData): LocalInsight {
   };
 }
 
+test("the standalone dashboard advertises a working local tab icon", async ({ page, request }) => {
+  await page.goto("/");
+  const href = await page
+    .locator('link[rel="icon"]')
+    .first()
+    .getAttribute("href", { timeout: 3000 });
+  if (!href) throw new Error("Missing icon URL");
+  const icon = new URL(href, page.url());
+  expect(icon.origin).toBe(new URL(page.url()).origin);
+  const response = await request.get(icon.href);
+  expect(response.ok()).toBe(true);
+  expect(response.headers()["content-type"]).toMatch(/^image\//);
+});
+
 test("home shows the actual local system release and source boundary", async ({
   page,
   request,
