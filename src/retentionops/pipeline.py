@@ -75,6 +75,7 @@ def run_event_source_pipeline(
     as_of: date = DEFAULT_AS_OF,
     *,
     activity_receipt: Path | None = None,
+    source_receipt: Path | None = None,
 ) -> dict:
     """Run features, temporal evaluation and publication from an ingested source release."""
     from .events import prepare_features_from_release
@@ -82,7 +83,11 @@ def run_event_source_pipeline(
     root = root.resolve()
     with tracked_run(root, "event-source") as run_id:
         records, source = prepare_features_from_release(
-            root, source_release_id, as_of, activity_receipt=activity_receipt
+            root,
+            source_release_id,
+            as_of,
+            activity_receipt=activity_receipt,
+            source_receipt=source_receipt,
         )
         return fit_and_publish(root, records, source, seed, as_of, run_id=run_id)
 

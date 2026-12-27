@@ -11,11 +11,14 @@ CUTOFF_KEYS = tuple(map(str, CUTOFFS))
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
-class _Evidence(BaseModel):
+ReleaseId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$")]
+
+
+class Evidence(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
 
-class WindowCounts(_Evidence):
+class WindowCounts(Evidence):
     # SYN- followed by exactly 5, 6 or 7 digits.
     eligible: Annotated[int, Field(ge=0, le=11_100_000)]
     active_days: Annotated[int, Field(ge=0)]
@@ -39,7 +42,7 @@ class _Fingerprint(CutoffTotals):
         return WindowCounts(eligible=self.eligible, active_days=self.active_days)
 
 
-class CutoffDifference(_Evidence):
+class CutoffDifference(Evidence):
     cutoff: str
     kind: Literal["population", "day_total", "day_pattern"]
     producer: WindowCounts
@@ -72,8 +75,8 @@ class CutoffDifference(_Evidence):
         return f"{self.cutoff}: {reason}"
 
 
-class DeliveryDiagnostic(_Evidence):
-    source_release_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$")]
+class DeliveryDiagnostic(Evidence):
+    source_release_id: ReleaseId
     receipt_sha256: Digest
     differences: Annotated[list[CutoffDifference], Field(max_length=len(CUTOFFS))]
 

@@ -1321,6 +1321,86 @@
         ],
         "title": "ExposurePoint"
       },
+      "FeedDifference": {
+        "properties": {
+          "feed": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "activity",
+              "payment_failed",
+              "renewal",
+              "cancellation"
+            ],
+            "title": "Feed"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "volume",
+              "keys",
+              "payload"
+            ],
+            "title": "Reason"
+          },
+          "producer": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Producer"
+          },
+          "received": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Received"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "feed",
+          "reason",
+          "producer",
+          "received"
+        ],
+        "title": "FeedDifference"
+      },
+      "FeedTotals": {
+        "properties": {
+          "feed": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "activity",
+              "payment_failed",
+              "renewal",
+              "cancellation"
+            ],
+            "title": "Feed"
+          },
+          "revisions": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revisions"
+          },
+          "logical_events": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Logical Events"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "feed",
+          "revisions",
+          "logical_events"
+        ],
+        "title": "FeedTotals"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1743,6 +1823,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ActivitySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceDelivery"
               },
               {
                 "type": "null"
@@ -2211,6 +2301,16 @@
                 "type": "null"
               }
             ]
+          },
+          "source_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -2262,6 +2362,89 @@
           "contributions"
         ],
         "title": "ScoreExplanation"
+      },
+      "SourceDelivery": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "source-delivery-v1",
+            "title": "Schema Version"
+          },
+          "delivery": {
+            "type": "string",
+            "const": "matched",
+            "title": "Delivery"
+          },
+          "receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Receipt Sha256"
+          },
+          "activity_receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Activity Receipt Sha256"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/FeedTotals"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Feeds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "delivery",
+          "receipt_sha256",
+          "activity_receipt_sha256",
+          "feeds"
+        ],
+        "title": "SourceDelivery"
+      },
+      "SourceDiagnostic": {
+        "properties": {
+          "source_release_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+            "title": "Source Release Id"
+          },
+          "receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Receipt Sha256"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/FeedDifference"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Differences"
+          },
+          "cutoffs": {
+            "items": {
+              "$ref": "#/components/schemas/CutoffDifference"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Cutoffs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_release_id",
+          "receipt_sha256",
+          "differences",
+          "cutoffs"
+        ],
+        "title": "SourceDiagnostic"
       },
       "SourceTruth": {
         "properties": {

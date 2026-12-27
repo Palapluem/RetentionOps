@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from .activity import ActivityDeliveryMismatch
 from .delivery import DeliveryDiagnostic, diagnostic_hash
+from .source_delivery import SourceDeliveryMismatch, SourceDiagnostic
 from .storage import SCHEMA
 
 
@@ -53,7 +54,9 @@ def complete_source_stage(root, run_id, output_rows):
             )
 
 
-def _record_failure(path, run_id, started, exc, diagnostic: DeliveryDiagnostic | None) -> None:
+def _record_failure(
+    path, run_id, started, exc, diagnostic: DeliveryDiagnostic | SourceDiagnostic | None
+) -> None:
     finished = datetime.now(UTC)
     with _existing_history(path) as conn:
         before = conn.total_changes
@@ -76,12 +79,17 @@ def _record_failure(path, run_id, started, exc, diagnostic: DeliveryDiagnostic |
             return
         if diagnostic is not None:
             encoded = diagnostic.model_dump_json()
+            table = (
+                "source_failures"
+                if isinstance(diagnostic, SourceDiagnostic)
+                else "activity_failures"
+            )
             conn.execute(
-                "INSERT INTO activity_failures(run_id, diagnostic, diagnostic_sha256) VALUES (?, ?, ?)",
+                f"INSERT INTO {table}(run_id, diagnostic, diagnostic_sha256) VALUES (?, ?, ?)",
                 (run_id, encoded, diagnostic_hash(run_id, encoded)),
             )
             if conn.total_changes - before != 2:
-                raise sqlite3.IntegrityError("Unexpected activity diagnostic write count")
+                raise sqlite3.IntegrityError("Unexpected delivery diagnostic write count")
 
 
 @contextmanager
@@ -103,7 +111,8 @@ def tracked_run(root, mode):
     except (Exception, KeyboardInterrupt, SystemExit) as exc:
         detail = (
             exc.diagnostic
-            if mode == "event-source" and isinstance(exc, ActivityDeliveryMismatch)
+            if mode == "event-source"
+            and isinstance(exc, (ActivityDeliveryMismatch, SourceDeliveryMismatch))
             else None
         )
         try:
@@ -114,7 +123,7 @@ def tracked_run(root, mode):
                     raise
                 # A trigger can roll back the whole transaction, including any savepoint.
                 # Retry only the guarded failure record, never the replay itself.
-                logging.warning("Retrying failed job status without activity details")
+                logging.warning("Retrying failed job status without delivery details")
                 _record_failure(path, run_id, started, exc, None)
         except (OSError, RuntimeError, sqlite3.Error):
             logging.exception("Could not persist failed job status")
