@@ -29,6 +29,7 @@ import {
   timestamp,
   type WorkspaceData,
 } from "../lib/data";
+import { ReplayDifferences } from "./activity-delivery";
 import { Campaign } from "./campaign";
 import { featureNames, ModelEvidence, matchesExplanation, ScoreEvidence } from "./model-evidence";
 import { ScrollArea } from "./scroll-area";
@@ -619,7 +620,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
           </details>
         </section>
       </div>
-      <ModelEvidence status={s} />
+      <ModelEvidence data={data} />
       <section className="panel">
         <div className="section-heading">
           <h2>Recent pipeline runs</h2>
@@ -680,6 +681,7 @@ export function RunHistoryTable({
   if (!runs.length) return <p>{emptyMessage}</p>;
   return (
     <>
+      <ReplayDifferences runs={runs} />
       <ScrollArea label={label}>
         <table className="run-table">
           <thead>
@@ -698,6 +700,9 @@ export function RunHistoryTable({
                 <td>{timestamp(run.started_at)}</td>
                 <td>
                   {runNames[run.mode] || run.mode}
+                  {run.state === "failed" && run.error_type === "ActivityDeliveryMismatch" && (
+                    <small>Run {run.run_id.slice(0, 8)}</small>
+                  )}
                   <small className="run-meta">{timestamp(run.started_at)}</small>
                   {run.error_type && <small className="run-meta">Error: {run.error_type}</small>}
                 </td>

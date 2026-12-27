@@ -1055,6 +1055,49 @@ body:has(dialog[open]) {
   display: block;
   margin-top: 12px;
 }
+.replay-differences {
+  padding: 14px 18px;
+  border-left: 3px solid var(--warning);
+  background: var(--attention);
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.replay-differences > summary {
+  color: var(--warning);
+}
+.replay-differences > :where(dl) > div {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+  color: var(--text);
+}
+.replay-differences > dl,
+.replay-ids,
+.replay-differences > :where(p) + p,
+.matched-cutoffs .table-scroll {
+  margin-top: 12px;
+}
+.replay-differences dt,
+.replay-differences strong {
+  font-weight: 600;
+}
+.replay-counts {
+  display: block;
+  margin-top: 2px;
+}
+.replay-counts span {
+  display: inline-block;
+  text-wrap: balance;
+}
+.matched-cutoffs td,
+.matched-cutoffs th:not(:first-child) {
+  text-align: right;
+}
+.matched-cutoffs :is(td, th) {
+  padding: 8px;
+}
 /* Signed local effects share a zero line. Global magnitudes start at zero. */
 .score-evidence > p,
 .activity-check > p,
@@ -1600,6 +1643,10 @@ body:has(dialog[open]) {
   .briefing-actions .button,
   .icon-button {
     min-height: 44px;
+  }
+  .replay-differences > :where(dl) > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .run-table {
     table-layout: fixed;
