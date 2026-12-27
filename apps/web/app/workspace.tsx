@@ -31,6 +31,7 @@ import {
 } from "../lib/data";
 import { ReplayDifferences, SourceCheck } from "./activity-delivery";
 import { Campaign } from "./campaign";
+import { InputShifts } from "./input-drift";
 import { featureNames, ModelEvidence, matchesExplanation, ScoreEvidence } from "./model-evidence";
 import { ScrollArea } from "./scroll-area";
 
@@ -621,6 +622,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
           </details>
         </section>
       </div>
+      <InputShifts data={data} />
       <ModelEvidence data={data} />
       <section className="panel">
         <div className="section-heading">
@@ -682,6 +684,13 @@ export function RunHistoryTable({
   if (!runs.length) return <p>{emptyMessage}</p>;
   return (
     <>
+      {runs.some((r) => r.state === "failed" && r.error_type === "LabelEmbargoError") && (
+        <p className="notice">
+          LabelEmbargoError: a label arrived after its monthly deadline. Check renewal corrections
+          with <code>inspect-inputs</code>. Moving the evaluation freeze later cannot extend an
+          earlier month’s deadline.
+        </p>
+      )}
       <ReplayDifferences runs={runs} />
       <ScrollArea label={label}>
         <table className="run-table">
@@ -754,8 +763,9 @@ export default function Workspace({ view }: { view: View }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { filters: applied, offset } = riskLocation(searchParams);
-  const ambiguousQueue =
-    view === "risk" && riskKeys.some((key) => searchParams.getAll(key).length > 1);
+  const ambiguousLink =
+    (view === "risk" && riskKeys.some((key) => searchParams.getAll(key).length > 1)) ||
+    (view === "status" && searchParams.getAll("model_version").length > 1);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -769,6 +779,8 @@ export default function Workspace({ view }: { view: View }) {
   const detailRequest = useRef<AbortController | null>(null);
   const focusPage = useRef<number | null>(null);
   const query = view === "risk" ? queueParams(applied) : new URLSearchParams();
+  if (view === "status" && applied.version !== undefined)
+    query.set("model_version", applied.version);
   query.set("limit", String(pageSize));
   query.set("offset", String(view === "risk" ? offset : 0));
   if (view === "risk") {
@@ -780,7 +792,7 @@ export default function Workspace({ view }: { view: View }) {
   const path = `workspace?${query.toString()}`;
   const key = `${path}|${refresh}`;
   useEffect(() => {
-    if (ambiguousQueue) return;
+    if (ambiguousLink) return;
     const controller = new AbortController();
     readData<WorkspaceData>(path, controller.signal)
       .then((data) => {
@@ -813,10 +825,10 @@ export default function Workspace({ view }: { view: View }) {
           });
       });
     return () => controller.abort();
-  }, [path, key, queryVersion, ambiguousQueue]);
+  }, [path, key, queryVersion, ambiguousLink]);
   useEffect(() => () => detailRequest.current?.abort(), []);
   const reload = () => setRefresh((current) => current + 1);
-  const current = !ambiguousQueue && result?.key === key ? result : null;
+  const current = !ambiguousLink && result?.key === key ? result : null;
   const data = current?.data;
   useEffect(() => {
     if (!current || focusPage.current === null) return;
@@ -826,15 +838,19 @@ export default function Workspace({ view }: { view: View }) {
     }
     focusPage.current = null;
   }, [current, view, offset]);
-  if (ambiguousQueue || current?.reviewError)
+  if (ambiguousLink || current?.reviewError)
     return (
       <Frame view={view} refresh={reload}>
         <section className="state-panel" role="alert">
-          <h2>Choose a new review queue</h2>
+          <h2>{view === "status" ? "Check the active release" : "Choose a new review queue"}</h2>
           <p>
-            {ambiguousQueue
-              ? "The link repeats a review parameter. Use each parameter only once."
-              : current?.error}
+            {view === "status"
+              ? ambiguousLink
+                ? "Use only one model version for an input comparison."
+                : "This link does not match the active release. Check the published inputs on System again."
+              : ambiguousLink
+                ? "The link repeats a review parameter. Use each parameter only once."
+                : current?.error}
           </p>
           <Link href="/" className="button primary">
             Return to retention review
