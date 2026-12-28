@@ -69,6 +69,18 @@ class RevisionMonth(Evidence):
         return self
 
 
+def _activity_capacity(counts: list[int], rows: int, *, increase: bool) -> int:
+    """Largest possible change on this many rows, starting with the most room."""
+    capacity = 0
+    for room in range(30, 0, -1):
+        take = min(rows, counts[30 - room if increase else room])
+        capacity += take * room
+        rows -= take
+        if not rows:
+            return capacity
+    return 0  # Too few rows can move in this direction.
+
+
 class InputRevisions(Evidence):
     schema_version: Literal[SCHEMA]
     freeze: str
@@ -101,9 +113,15 @@ class InputRevisions(Evidence):
                 month.eligible != cohort.eligible
                 or a.at_cutoff != cohort.active_days
                 or p.at_cutoff != cohort.payment_failures
-                or a.lower_rows > cohort.active_rows
-                or a.higher_rows > cohort.eligible - cohort.full_activity_rows
+                or a.removed
+                > _activity_capacity(cohort.activity_counts, a.lower_rows, increase=False)
+                or a.added
+                > _activity_capacity(cohort.activity_counts, a.higher_rows, increase=True)
+                # Payments have no daily cap. Bound removals by the observed maximum
+                # and leave at least one failure on every other positive row.
                 or p.lower_rows > cohort.rows_with_failures
+                or p.removed > p.lower_rows * cohort.max_failures
+                or p.at_cutoff - p.removed < cohort.rows_with_failures - p.lower_rows
                 or days + failures + month.eligible > logical_events
                 or (delivery and (days > feeds["activity"] or failures > feeds["payment_failed"]))
             ):

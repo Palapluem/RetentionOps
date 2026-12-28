@@ -259,6 +259,55 @@ def test_strict_directional_bounds(tmp_path, change):
         InputRevisions.model_validate(report)
 
 
+def test_removing_every_count_at_freeze_is_within_the_exact_cutoff_capacity(tmp_path):
+    rows = generated(tmp_path)
+    # Even 101 distinct payments on one day can disappear from the retrospective view.
+    rows.extend(event(1, "payment_failed", f"retry-{i}", "2026-09-29") for i in range(101))
+    rows += [
+        dict(r, revision=2, deleted=True, available_at=str(DEFAULT_AS_OF))
+        for r in rows
+        if r["kind"] in {"activity", "payment_failed"}
+    ]
+    key, proof = transfer(tmp_path, rows)
+    result = pipeline.run_event_source_pipeline(tmp_path, key, source_receipt=proof)
+    months = result["source"]["input_revisions"]["cutoffs"]
+    assert months[-1]["payment_failures_90d"]["removed"] >= 101
+    for month in months:
+        for name in ("active_days_30d", "payment_failures_90d"):
+            change = month[name]
+            assert change["removed"] == change["at_cutoff"] > 0
+            assert change["at_freeze"] == 0
+    assert TestClient(create_app(tmp_path)).get("/ready").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "feature,rows,delta",
+    [
+        ("active_days_30d", 1, 30),  # No September row starts at zero.
+        ("active_days_30d", 3, -90),  # Only two rows have all 30 days.
+        ("payment_failures_90d", 1, -9),  # No single row has nine failures.
+        ("payment_failures_90d", 100, -211),  # One positive row must remain.
+    ],
+)
+def test_activation_rejects_changes_that_cannot_fit_the_stored_rows(tmp_path, feature, rows, delta):
+    key, proof = transfer(tmp_path, generated(tmp_path))
+    records, source = events.prepare_features_from_release(
+        tmp_path, key, DEFAULT_AS_OF, source_receipt=proof
+    )
+    values = sorted(getattr(r, feature) for r in records if r.as_of_date == END)
+    capacity = 30 * rows - sum(values[:rows]) if delta > 0 else sum(values[-rows:])
+    assert capacity < abs(delta) <= (30 * rows if delta > 0 else sum(values))
+    month = source["input_revisions"]["cutoffs"][-1]
+    change = month[feature]
+    change["at_freeze"] += delta
+    change["higher_rows" if delta > 0 else "lower_rows"] = month["changed_rows"] = rows
+    change["added" if delta > 0 else "removed"] = abs(delta)
+    InputRevisions.model_validate(source["input_revisions"])  # Totals alone look consistent.
+    with pytest.raises(ValueError, match="Input revisions do not reconcile"):
+        pipeline.fit_and_publish(tmp_path, records, source, 342, DEFAULT_AS_OF)
+    assert TestClient(create_app(tmp_path)).get("/ready").status_code == 503
+
+
 def test_activation_rechecks_stored_cutoff_totals_and_evidence_integrity(publication):
     root, prior = publication
     key, proof = transfer(root, generated(root))
