@@ -32,6 +32,7 @@ import {
 import { ReplayDifferences, SourceCheck } from "./activity-delivery";
 import { Campaign } from "./campaign";
 import { InputShifts } from "./input-drift";
+import { InputRevisions } from "./input-revisions";
 import { featureNames, ModelEvidence, matchesExplanation, ScoreEvidence } from "./model-evidence";
 import { ScrollArea } from "./scroll-area";
 
@@ -623,6 +624,7 @@ function StatusView({ data }: { data: WorkspaceData }) {
         </section>
       </div>
       <InputShifts data={data} />
+      <InputRevisions data={data} />
       <ModelEvidence data={data} />
       <section className="panel">
         <div className="section-heading">

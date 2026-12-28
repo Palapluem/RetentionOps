@@ -3,7 +3,7 @@ import { useState } from "react";
 import { number, percent, type SystemData, shortDate, type WorkspaceData } from "../lib/data";
 import { type InputDrift, reviewCount, validDrift } from "../lib/input-drift";
 import { featureNames } from "./model-evidence";
-import { ScrollArea } from "./scroll-area";
+import { focusLinkedSection, ScrollArea } from "./scroll-area";
 
 type Month = InputDrift["comparisons"][number];
 type Shift = Month["features"][number];
@@ -239,10 +239,6 @@ function Comparison({ report }: { report: InputDrift }) {
       )}
     </>
   );
-}
-
-function focusLinkedSection(node: HTMLElement | null) {
-  if (node && window.location.hash === "#input-shifts") node.focus();
 }
 
 export function InputShifts({ data }: { data: WorkspaceData }) {

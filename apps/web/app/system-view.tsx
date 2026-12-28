@@ -14,6 +14,7 @@ import {
   timestamp,
 } from "../lib/data";
 import { DriftNotice } from "./input-drift";
+import { RevisionNotice } from "./input-revisions";
 import { InsightPanel } from "./insight-panel";
 import { ReviewCurve } from "./review-curve";
 import { Frame, RunHistoryTable, UnfinishedNotice } from "./workspace";
@@ -418,6 +419,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         </p>
       )}
       <DriftNotice data={data} />
+      <RevisionNotice data={data} />
       {quality && <ReviewCurve quality={quality} />}
       <div className={quality ? "analysis-row" : "panel"}>
         {quality && <CohortEvidence quality={quality} />}

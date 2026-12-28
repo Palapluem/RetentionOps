@@ -890,6 +890,73 @@ footer {
     min-height: 44px;
   }
 }
+/* Keep the model's original counts visible alongside the later view. */
+.revision-ledger {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: var(--gap);
+  margin-top: 18px;
+}
+.revision-labels,
+.revision-ledger button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.revision-labels {
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--tint);
+}
+.revision-ledger button {
+  width: 100%;
+  min-height: 48px;
+  font-size: 14px;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.revision-ledger button:hover {
+  background: var(--tint);
+}
+.revision-ledger button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 640;
+  background: var(--wash);
+}
+.revision-ledger :where(.used-counts > *, button[aria-pressed="true"]) {
+  color: var(--deep);
+  background: var(--wash);
+}
+.revision-ledger :where(.caption) {
+  margin-top: 12px;
+}
+.revision-ledger :where(th, td) {
+  padding-block: 8px;
+  white-space: normal;
+}
+.revision-ledger :where(th:not(:first-child), td) {
+  text-align: right;
+}
+.revision-ledger :where(td) {
+  font-weight: 600;
+}
+.revision-ledger :where(small) {
+  font-weight: 450;
+}
+@media (max-width: 900px) {
+  .revision-ledger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 540px) {
+  .revision-ledger :where(th, td) {
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+}
 /* Comparisons use right-aligned figures. Only the table, never the page, scrolls. */
 .table-scroll {
   min-width: 0;
