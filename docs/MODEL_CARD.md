@@ -29,7 +29,9 @@ for the final historical test. Each month's labels must mature by the following 
 for September, the evaluation freeze. Scaling and model fitting use train only. Test outcomes
 are used after validation selection is frozen. The [input monitor](EVENT_CONTRACT.md#input-monitoring-event-input-drift-v1)
 compares feature distributions, not outcomes. Its review flags do not select a model or
-measure a change in predictive performance.
+measure a change in predictive performance. The [later-count comparison](EVENT_CONTRACT.md#changes-after-cutoff-event-input-revisions-v1)
+uses only activity and failed payments. It never revises a prediction or attributes a cause.
+Unchanged counts cannot establish that the source recorded every event.
 
 ## Model selection
 

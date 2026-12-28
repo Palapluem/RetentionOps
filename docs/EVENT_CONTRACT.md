@@ -55,15 +55,22 @@ Event key is `(event_id, revision)`; a logical ID retains customer and event kin
 revisions. `occurred_at <= available_at`. A source retains contiguous revision history
 starting at 1; missing earlier revisions fail because snapshots could silently lose events.
 Latest revision known by cutoff wins, including tombstones. Choose the revision **before**
-filtering event time, so corrected/deleted
-events cannot resurrect an obsolete value. Unknown future revisions have no effect.
+filtering event time, so a correction or deletion cannot resurrect an obsolete value.
+Future revisions cannot affect a cutoff feature.
 
-Feature event windows are right-exclusive: `[cutoff - 30 days, cutoff)` for distinct active
-days and `[cutoff - 90 days, cutoff)` for failed payments. Availability is inclusive at
-day-grain cutoff. Plan/fee/auto-renew/start date come from the known subscription record.
+Feature windows start at the later of plan start and `cutoff − N days`, and exclude the
+cutoff. Count distinct active dates for N = 30 and individual failed payments for N = 90.
+Availability includes the cutoff date. The known subscription supplies the plan, fee,
+auto-renew status and start date.
 Tenure is completed 30-day months, at least one. Cancellation is not a feature; future
 cancellation flags and all renewal outcomes are excluded from the model feature allowlist.
-Provenance includes latest contributing event/availability, source release and derived hash.
+
+`feature_max_event_at` uses the selected plan and the latest visible records inside the
+windows. `source_max_available_at` also includes a visible correction that moved a
+previously qualifying record out of a window or resolved a competing plan for this expiry.
+A correction known on 30 September can explain a zero count that day even if its new
+occurrence date is in June. Do not move the feature event date to 30 September or borrow
+availability from outcomes, unrelated histories or records learned after cutoff.
 
 Duplicate revision keys, changing logical identities, invalid date/range/payload, ambiguous
 subscription opportunities and incomplete label horizons fail closed. Missing known
@@ -164,6 +171,49 @@ transaction before activation, reads and restore. Inconsistent evidence invalida
 publication even if its claimed distance is small. The API exposes `ModelStatus.input_drift`;
 snapshot and pre-monitoring releases return null without a migration. Failed attempts have
 no authority over this field. [Investigation and recovery](OPERATIONS.md#investigate-input-shifts).
+
+## Changes after cutoff (`event-input-revisions-v1`)
+
+`inspect-inputs` and event replay independently compute `input_revisions` from the same
+validated history as the cutoff features. `check-source` and `check-activity` remain
+receipt-only checks. A delivery match compares two copies of an export. This report compares
+two knowledge dates **within one export**. It does not compare releases or training months.
+
+For each eligible subscriber × cutoff, hold the cutoff-known plan, eligibility and window
+boundaries fixed. Resolve the highest revision visible at each knowledge date (inclusive)
+before filtering by occurrence. Exclude tombstones. Count distinct days for `active_days_30d`
+and individual events for `payment_failures_90d`. Multiple failures on one day count separately.
+A plan first visible after cutoff cannot add a row. A later plan correction cannot extend
+exposure. Ignore revisions beyond the evaluation freeze. Only the cutoff counts enter the
+feature matrix, drift histograms, scoring and score explanations.
+
+The report contains `schema_version`, `freeze` and four ordered `cutoffs`, each with `cutoff`,
+`eligible`, `changed_rows` and the two count summaries. For one input let `d` be a row's
+freeze count minus its cutoff count:
+
+- `at_cutoff` and `at_freeze` sum counts over the same eligible rows.
+- `higher_rows` and `lower_rows` count positive and negative differences. `added` sums positive
+  differences and `removed` sums the magnitudes of negative ones. Both are nonnegative.
+  `at_freeze = at_cutoff + added − removed`. These are units of change, not revision counts.
+- `changed_rows` counts rows where either difference is nonzero, once per cutoff even if
+  both changed. Do not sum across overlapping windows to count distinct people or events.
+  Counts are descriptive even for small months. An empty month has zero eligible and zero
+  changes. The drift support threshold does not apply here. Fitting still requires four cohorts.
+
+New event runs bind `source.input_revisions` in `identity.source_manifest_sha256`. During
+activation, reads and restore, verify order, freeze, support, arithmetic, overlap bounds,
+logical-event limits and the cutoff totals against the persisted features. The activity
+histogram bounds the days that could be added or removed on the reported number of rows.
+Failed-payment removals cannot exceed the observed per-row maximum times the number of
+lower rows or erase failures on other positive rows. Full receipts also bound both counts
+by feed. The API exposes `ModelStatus.input_revisions`; older releases and snapshot runs
+return null. Missing evidence is different from four measured zero changes.
+
+SQLite does not store raw revision histories. It cannot reconstruct the freeze view or
+verify which subscribers changed. Recheck the immutable event release to reproduce the
+comparison. A date substitution within one row can leave both counts unchanged. No report
+proves capture completeness, identifies the cause of a delay or authorizes rescoring.
+[Operator steps](OPERATIONS.md#investigate-changes-after-cutoff).
 
 ## Activity evidence (`activity-windows-v1`)
 

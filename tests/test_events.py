@@ -115,6 +115,42 @@ def test_latest_known_correction_before_time_filter_prevents_resurrection():
     assert build(rows + [tombstone]).active_days_30d == 1
 
 
+@pytest.mark.parametrize("kind,age", [("activity", 31), ("payment_failed", 91), ("activity", 0)])
+def test_moved_input_keeps_correction_time_but_not_the_count(kind, age):
+    plan = history()[0]
+    original = event(kind, "moved", "2026-06-29")
+    moved = event(kind, "moved", str(CUTOFF - timedelta(days=age)), str(CUTOFF), revision=2)
+    assert build([plan, original]).source_max_available_at == original.available_at
+    row = build([moved, plan, original])
+    assert row == build([plan, original, moved])
+    assert row.active_days_30d == row.payment_failures_90d == 0
+    assert row.feature_max_event_at == plan.occurred_at
+    assert row.source_max_available_at == CUTOFF
+    future = moved.model_copy(update={"available_at": CUTOFF + timedelta(days=1)})
+    assert build([future, original, plan]) == build([original, plan])
+
+
+def test_plan_resolution_and_window_provenance_ignore_unrelated_updates():
+    plan = history()[0].model_copy(update={"started_at": date(2026, 6, 1)})
+    other = plan.model_copy(update={"event_id": "SYN-other"})
+    changed = other.model_copy(
+        update={"revision": 2, "expiry_date": date(2026, 7, 31), "available_at": date(2026, 6, 24)}
+    )
+    rows = [plan, other, changed]
+    for kind in ("activity", "payment_failed"):
+        before_start = event(kind, kind.replace("_", "-"), "2026-05-31")
+        rows.extend(
+            [before_start, before_start.model_copy(update={"revision": 2, "available_at": CUTOFF})]
+        )
+    rows.append(event("cancellation", "cancel", str(CUTOFF), expiry_date=CUTOFF))
+    row = build(rows)
+    assert row.feature_max_event_at == plan.occurred_at
+    assert row.source_max_available_at == changed.available_at
+    # A second correction does not make the original plan eligible again.
+    rows.append(changed.model_copy(update={"revision": 3, "available_at": CUTOFF, "deleted": True}))
+    assert build(rows).source_max_available_at == CUTOFF
+
+
 def test_no_renewal_and_late_renewal_are_churn():
     rows = history()[:-1]
     assert build(rows).churn_30d == 1

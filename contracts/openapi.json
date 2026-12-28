@@ -877,6 +877,57 @@
         ],
         "title": "CohortPage"
       },
+      "CountChange": {
+        "properties": {
+          "at_cutoff": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "At Cutoff"
+          },
+          "at_freeze": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "At Freeze"
+          },
+          "higher_rows": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Higher Rows"
+          },
+          "lower_rows": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Lower Rows"
+          },
+          "added": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Added"
+          },
+          "removed": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Removed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "at_cutoff",
+          "at_freeze",
+          "higher_rows",
+          "lower_rows",
+          "added",
+          "removed"
+        ],
+        "title": "CountChange"
+      },
       "CustomerDetail": {
         "properties": {
           "customer_id": {
@@ -1558,6 +1609,36 @@
         ],
         "title": "InputDrift"
       },
+      "InputRevisions": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "event-input-revisions-v1",
+            "title": "Schema Version"
+          },
+          "freeze": {
+            "type": "string",
+            "title": "Freeze"
+          },
+          "cutoffs": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionMonth"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Cutoffs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "freeze",
+          "cutoffs"
+        ],
+        "title": "InputRevisions"
+      },
       "InsightObservation": {
         "properties": {
           "id": {
@@ -1963,6 +2044,16 @@
               }
             ]
           },
+          "input_revisions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputRevisions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mean_abs_shap": {
             "anyOf": [
               {
@@ -2305,6 +2396,42 @@
           "captured"
         ],
         "title": "ReviewPoint"
+      },
+      "RevisionMonth": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "title": "Cutoff"
+          },
+          "eligible": {
+            "type": "integer",
+            "maximum": 11100000.0,
+            "minimum": 0.0,
+            "title": "Eligible"
+          },
+          "changed_rows": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Changed Rows"
+          },
+          "active_days_30d": {
+            "$ref": "#/components/schemas/CountChange"
+          },
+          "payment_failures_90d": {
+            "$ref": "#/components/schemas/CountChange"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "eligible",
+          "changed_rows",
+          "active_days_30d",
+          "payment_failures_90d"
+        ],
+        "title": "RevisionMonth"
       },
       "RiskItem": {
         "properties": {

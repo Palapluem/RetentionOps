@@ -11,6 +11,7 @@ from .data import CUTOFFS
 from .delivery import CutoffTotals, DeliveryDiagnostic
 from .drift import InputDrift
 from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
+from .revisions import InputRevisions
 from .source_delivery import EVENT_SCHEMA, SourceDelivery, SourceDiagnostic, covers_windows
 
 Probability = Annotated[float, Field(ge=0, le=1)]
@@ -158,6 +159,7 @@ class ModelStatus(Contract):
     activity: ActivitySummary | None
     source_delivery: SourceDelivery | None = None
     input_drift: InputDrift | None = None
+    input_revisions: InputRevisions | None = None
     mean_abs_shap: dict[str, float] | None
     features: list[str]
     limitations: list[str]
@@ -280,8 +282,21 @@ def _model_status(manifest, facts: ReleaseFacts, history: JobPage | None):
             or not covers_windows(delivery.feeds, activity.cutoffs)
         ):
             raise ValueError("Source delivery does not reconcile with the published release")
+    revisions = None
+    source = manifest["source"]
+    if "input_revisions" in source:
+        if not events or "input_drift" not in source:
+            raise ValueError("Input revisions require monitored event features")
+        revisions = InputRevisions.model_validate(source["input_revisions"])
+        revisions.reconcile(
+            facts.cohorts,
+            manifest["evaluation_freeze"],
+            source["quality"]["logical_events"],
+            delivery,
+        )
     return ModelStatus(
         model_version=manifest["model_version"],
+        input_revisions=revisions,
         activity=activity,
         source_delivery=delivery,
         input_drift=manifest["source"].get("input_drift"),

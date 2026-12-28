@@ -173,7 +173,7 @@ jobs:
           assert [(r['mode'], r['state']) for r in state['runs'][:2]] == [
               ('restore-release', 'succeeded'), ('restore-release', 'failed')]
           PY
-      - name: Reject a missing renewal while serving the checked export
+      - name: Check late input changes and reject transfer and label failures without replacing scores
         run: |
           docker compose run --rm -T pipeline python - <<'PY'
           import json, subprocess, tempfile
@@ -189,6 +189,14 @@ jobs:
               original, receipt, delivery = [Path(scratch) / f for f in ('original', 'receipt', 'delivery')]
               scope = ('--source-id', 'transfer', '--complete-through', '2026-11-03')
               run('generate-events', '--output', original, '--customers', '150')
+              # One subscriber changes both counts after cutoff. Keep the historical scores.
+              rows = [json.loads(line) for line in original.read_bytes().splitlines()]
+              day = next(r for r in rows if r['kind'] == 'activity' and r['occurred_at'] >= '2026-09-01')
+              with original.open('a') as out:
+                  print(json.dumps(dict(day, revision=2, deleted=True, available_at='2026-10-01')), file=out)
+                  for i in (1, 2):
+                      print(json.dumps(dict(day, kind='payment_failed', event_id=f'SYN-late-{i}',
+                                            available_at='2026-11-03')), file=out)
               receipt.write_text(json.dumps(run('source-receipt', '--input', original, *scope)))
               delivery.write_bytes(original.read_bytes())
               def receive():
@@ -201,6 +209,8 @@ jobs:
               assert preview['receipt_sha256'] == checked['receipt_sha256']
               published = run('run-events', *good)
               assert preview['input_drift'] == published['source']['input_drift']
+              assert 'input_revisions' not in checked
+              assert preview['input_revisions'] == published['source']['input_revisions']
               lines = original.read_bytes().splitlines(keepends=True)
               lines.remove(next(line for line in lines if json.loads(line)['kind'] == 'renewal'))
               delivery.write_bytes(b''.join(lines))
@@ -245,6 +255,12 @@ jobs:
           drift = status['input_drift']
           assert [r['rows'] for r in drift['reference']] == [150, 150]
           assert [len(r['features']) for r in drift['comparisons']] == [5, 5]
+          months = status['input_revisions']['cutoffs']
+          assert [m['changed_rows'] for m in months] == [0, 0, 0, 1]
+          activity, payments = months[-1]['active_days_30d'], months[-1]['payment_failures_90d']
+          assert activity['lower_rows'] == activity['removed'] == payments['higher_rows'] == 1
+          assert activity['at_cutoff'] - activity['at_freeze'] == 1
+          assert payments['at_freeze'] - payments['at_cutoff'] == payments['added'] == 2
           PY
       - if: always()
         run: docker compose logs api

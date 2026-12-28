@@ -17,9 +17,11 @@ to the same cross-cohort label embargo; a label is available no earlier than cut
 Labels must be available by the **next monthly cutoff**, including within train. The freeze
 (default 2026-11-03) is also an upper bound for every row. A June correction learned on
 1 August is too late even if the latest label in the combined training partition is unchanged.
-[Event input comparisons](EVENT_CONTRACT.md#input-monitoring-event-input-drift-v1) are
-advisory diagnostics, never inputs to tuning, model selection or a decision to refit. Before fitting,
-reject duplicate customer/cutoff keys and require both classes at every monthly cutoff,
+[Input shifts](EVENT_CONTRACT.md#input-monitoring-event-input-drift-v1) compare months using
+cutoff-known features. [Changes after cutoff](EVENT_CONTRACT.md#changes-after-cutoff-event-input-revisions-v1)
+compare two knowledge dates for the same windows. Never replace historical features with
+freeze counts or use either report for tuning, selection or automatic refitting. Before
+fitting, reject duplicate customer/cutoff keys and require both classes at every monthly cutoff,
 including June and July separately. Older releases retain their original training protocol. Repeated customer overlap is recorded;
 this is an out-of-time test, not a cold-start/unseen-customer evaluation.
 

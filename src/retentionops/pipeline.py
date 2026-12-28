@@ -97,8 +97,11 @@ def run_event_source_pipeline(
 def fit_and_publish(
     root: Path, records: list, source_manifest: dict, seed: int, as_of: date, run_id=None
 ):
-    if "events" in source_manifest and "input_drift" not in source_manifest:
-        raise ValueError("New event runs require input drift evidence")
+    if "events" in source_manifest:
+        if "input_drift" not in source_manifest:
+            raise ValueError("New event runs require input drift evidence")
+        if "input_revisions" not in source_manifest:
+            raise ValueError("New event runs require input revision evidence")
     model, protocol, test, probabilities = train_selected(records, seed, freeze=as_of)
     selection = protocol["selection"]
     packages = {

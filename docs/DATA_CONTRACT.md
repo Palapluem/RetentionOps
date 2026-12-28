@@ -35,6 +35,10 @@ are not dates in this contract. Enforce event date ≤
 availability date ≤ cutoff and label availability ≤ explicit evaluation freeze. They are
 metadata on generated snapshots. The separate [event path](EVENT_CONTRACT.md) computes
 lookback windows and handles revisions; the supplied snapshot values do not prove either.
+On that path a correction known by cutoff can advance `source_max_available_at` even if
+it removes the last event from a window. Records learned after cutoff can affect the
+[retrospective comparison](EVENT_CONTRACT.md#changes-after-cutoff-event-input-revisions-v1),
+never these feature dates or counts. Snapshot releases have no such comparison.
 
 Intake alone does not authorize fitting. The [feature contract](../contracts/feature_contract.json)
 lists the next monthly deadline for each older cutoff. On both paths, fitting and publication

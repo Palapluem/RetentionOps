@@ -102,6 +102,22 @@ Missing evidence, too few rows and failed reconciliation are separate states. Th
 cutoffs, support, totals, fixed edges, distances and decisions against the generated policy.
 No request for inference follows a change of input. [What to investigate](OPERATIONS.md#investigate-input-shifts).
 
+## Changes after cutoff
+
+[System](evidence/rop-038-system.png) lists the cutoffs where later records changed a
+subscriber's activity or payment count. **Review changes after cutoff** opens that exact
+release and focuses the panel. A stale link returns 409 rather than showing a newer report.
+
+The [comparison](evidence/rop-038-counts.png) opens on the latest affected month. Choose
+another date with Tab and Enter. **At cutoff** sums the counts used by the model. **At
+freeze** counts the same historical windows with later records. Read the units and affected
+rows under **Increases** and **Decreases** even when the totals match. The [phone view](evidence/rop-038-mobile.png)
+keeps both columns together. Changing dates uses the existing response.
+
+When all four months show zero changes, expand **Compare totals**. Older event releases
+state that no comparison exists. Snapshot runs omit the panel. Inconsistent evidence shows
+an alert instead of the table. [How to investigate](OPERATIONS.md#investigate-changes-after-cutoff).
+
 ## Evidence and exceptions
 
 System uses its own read so it can show a failed first attempt without any active model.
