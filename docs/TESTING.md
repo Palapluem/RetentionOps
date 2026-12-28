@@ -5,6 +5,7 @@
 | Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
 | Time | Negative fixtures for future event/availability, immature label, each monthly deadline and one day late, including June inside the pooled train partition |
 | Input shifts | Unequal training sizes, fixed bin edges, exact threshold equality, zero and undersized cohorts, matched upstream anomalies, independent distributions, tampered evidence and stale status links. [ROP-037](evidence/ROP-037_2026-12-28.md) |
+| Changes after cutoff | Moved dates and competing plans, equal totals with different rows, frozen exposure, regrouping, same-day events, impossible per-row changes, score parity and legacy restore. [ROP-038](evidence/ROP-038_2026-12-28.md) |
 | Training | Explicit calendar cohorts, both classes, scaler fitted on train, fixed baseline comparison, validation-label changes may change candidate/config while holdout-label changes cannot |
 | Artifact/lineage | Model/data/code/config/dependency identity; checksum corruption rejected; serialized model scores reconcile |
 | Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
@@ -35,16 +36,17 @@ Review intentional changes before checking for drift. The exporter writes the in
 schema and browser input policy, not `source_policy.json` or `feature_contract.json`.
 
 ```bash
-python -m pytest -W error -q tests/test_{monthly_contract,input_drift,contract_export}.py
+python -m pytest -W error -q tests/test_{monthly_contract,input_drift,input_revisions,contract_export,events}.py
 python scripts/export_contracts.py
 git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/input-drift-policy.json
 # With a built web app and the Python environment active:
-npm --prefix apps/web run test:e2e -- tests/input-drift.spec.ts
+npm --prefix apps/web run test:e2e -- tests/input-drift.spec.ts tests/input-revisions.spec.ts
 ```
 
-The container drill compares inspection with replay, then exercises two failures: a missing
-renewal during transfer and a matched export with a late correction. Check active scores,
-the earlier receipt diagnostic and the later label failure separately through the proxy.
+The container drill compares both inspection reports with replay. One subscriber loses one
+active day and gains two failed payments in the later view. The drill then removes a renewal
+in transit and supplies a separate matched export with a late label correction. Check the
+active comparison and scores, receipt diagnostic and label failure separately through the proxy.
 
 Use tests for behavior and failure boundaries. Do not encode arbitrary target accuracy for
 synthetic data. Do not treat metadata validation as an independent raw-event leakage audit.

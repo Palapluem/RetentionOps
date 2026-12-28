@@ -171,6 +171,28 @@ become active, return to System. **Data & model → Input shifts** reports the a
 fails, [inspect and restore a verified release](#local-rollback--replay). See the
 [matched-export drill](evidence/ROP-037_2026-12-28.md).
 
+### Investigate changes after cutoff
+
+Individual counts can change even when delivery matches and every distribution stays below
+the review threshold. Use the [inspection command above](#investigate-input-shifts) on the same
+immutable release with the original freeze and, when checked, the original producer receipt.
+Compare `input_revisions` with the published version under **Data & model → Changes after
+cutoff**. System links to that version. A 409 means the active release changed.
+
+1. Select the cutoff. Read `changed_rows` against **that month's** eligible rows. The
+   active-days and failed-payment groups can overlap. Read both increases and decreases:
+   [91 days added and 91 removed](evidence/ROP-038_2026-12-28.md) leave no net difference.
+2. Check arrival dates, tombstones and corrected occurrence dates at the producer. Keep
+   the original eligibility, plan start and lookback. Activity counts days; payment failures
+   count events. A receipt mismatch is a [separate delivery problem](#investigate-a-source-mismatch).
+3. If evidence disagrees, confirm the source ID, model version and freeze before proceeding.
+   Serving can check the published totals and bounds, but only the event history can reproduce
+   the later counts. If publication verification fails, [restore a valid release](#local-rollback--replay).
+
+Changes alone do not invalidate scores. Never backdate arrivals or substitute freeze counts
+for historical inputs. An older event release with no comparison cannot establish zero changes.
+Even measured zeros miss events the source never captured and revisions that preserve counts.
+
 ### Check activity before training
 
 For activity alone, use `activity-receipt --by-cutoff` on the original export before transfer

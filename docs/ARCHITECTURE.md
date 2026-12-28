@@ -48,6 +48,13 @@ replay each enforce the monthly deadlines in `data.py` and compute their own rep
 release identity covers the replay report. During each publication check, `integrity.py`
 rebuilds it in the ordered SQLite feature scan, using fixed-size counters. A difference
 from training is advisory; a difference from the stored report blocks verification.
+
+`revisions.py` compares the cutoff counts with activity and failed payments visible at freeze.
+`events.py` reuses the cutoff plan and windows for both views. Inspection and replay keep
+fixed-size counters and discard partial counts on regroup. Receipt-only paths skip this
+comparison. The serving scan checks cutoff totals and bounds against stored rows. It cannot
+replay the later revisions because raw events never enter the serving database.
+
 `training.py` owns train-only fitting and validation-only selection.
 `explain.py` evaluates coalitions during publication. `attribution.py` checks persisted
 contributions without importing the estimator or training libraries; `integrity.py` computes

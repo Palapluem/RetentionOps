@@ -36,7 +36,7 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 | `/overview` | One-month campaign simulator, ranked fee exposure and holdout metrics |
 | `/risk` | Risk explorer, pinned subscriber details and signed SHAP values |
 | `/cohorts` | Cohort analytics |
-| `/status` | Data & model lineage, input shifts, source and activity checks, average score contributions |
+| `/status` | Data & model lineage, input shifts, changes after cutoff, delivery checks and average score contributions |
 
 All sources and outcomes remain generated synthetic data. Approved real-source access and
 a business ground-truth definition are still open gates.
@@ -46,6 +46,8 @@ a business ground-truth definition are still open gates.
 1. Open **Data & model**. Under **Published data**, check whether all five feeds matched
    the export. Then check **Input shifts**. A delivery can match even if activities were
    missing before export. Choose **Compare ranges** to see which values changed.
+   In [Changes after cutoff](docs/evidence/rop-038-counts.png), check whether later records
+   changed individual activity or payment counts even when the totals stayed the same.
 2. In **Overview**, change the contact group from 10% to 20%. Compare spend and net value,
    then set **Churn prevented** to zero. The spend remains even when the benefit disappears.
    No response rate was learned and no message is sent.
@@ -184,10 +186,18 @@ To inspect the inputs **without training**, run:
 retentionops inspect-inputs --root "$demo" --source-release "$release" --source-receipt "$demo/receipt.json"
 ```
 
-This rechecks the export and monthly label deadlines. Compare August and September
-separately with June and July. A volume or distribution flag calls for [review](docs/OPERATIONS.md#investigate-input-shifts),
-not automatic rejection. A late label blocks replay even when delivery matched. Without
-`--source-receipt`, inspection reports `not_checked` for delivery. Neither check saves approval.
+This rechecks monthly label deadlines and the supplied receipt. Without `--source-receipt`,
+inspection reports `not_checked` for delivery. A late label blocks replay even when delivery
+matched. Two reports help decide what to investigate:
+
+- `input_drift` compares August and September separately with June and July. [Review shifts](docs/OPERATIONS.md#investigate-input-shifts)
+  in volume or in the distribution of any of the five model inputs.
+- `input_revisions` compares each subscriber's activity and payment counts at cutoff with
+  what was known by the evaluation freeze, using the same plan and windows. [Check both
+  directions](docs/OPERATIONS.md#investigate-changes-after-cutoff). In one synthetic example,
+  40 of 650 rows changed without moving either total.
+
+Neither report changes the scoring inputs, triggers retraining or saves approval.
 
 Run this separately only if you intend to train and publish:
 
@@ -309,6 +319,7 @@ constructs fail generation. Biome supplies frontend lint/format; Ruff and Pytest
 ## Project evidence and guides
 
 - [Event and renewal contract](docs/EVENT_CONTRACT.md), [analyst UX](docs/ANALYST_UX.md)
+- [Changes after cutoff with identical totals and distributions](docs/evidence/ROP-038_2026-12-28.md)
 - [Matched exports, input shifts and a one-day label error](docs/evidence/ROP-037_2026-12-28.md)
 - [Equal-volume delivery failure and recovery](docs/evidence/ROP-036_2026-12-27.md)
 - [Product scope](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md)

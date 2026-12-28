@@ -49,12 +49,22 @@ and recheck current main and all review gates. No stack changes are implied.
 ### Monthly labels and input monitoring (ROP-037)
 
 Review [#66](https://github.com/Palapluem/RetentionOps/pull/66) first. For
-[#67](https://github.com/Palapluem/RetentionOps/issues/67), inspect `7a6daa3...HEAD`:
+[#67](https://github.com/Palapluem/RetentionOps/issues/67), inspect `7a6daa3...58a7fcc`:
 monthly eligibility for fitting and serving (`49c9126`), input inspection, verification and
 CI (`507962d`), then the version-checked comparison (`f5d22b7`). The [synthetic drill](../evidence/ROP-037_2026-12-28.md)
 uses two matched receipts one day apart in label availability. Only the second blocks replay.
 At `f5d22b7`, all 32 then-open heads were ancestors, including the two shared pairs. Recheck
 against current main and rerun the inventory before an owner decision.
+
+### Input revisions (ROP-038)
+
+Review [#68](https://github.com/Palapluem/RetentionOps/pull/68) before the
+[#69](https://github.com/Palapluem/RetentionOps/issues/69) diff from `58a7fcc`. Check the
+cutoff availability correction (`5720538`), frozen-window counts (`afecce1`), analyst view
+(`4cd1ebf`) and stored-row bounds (`40f4146`). The [matched-export drill](../evidence/ROP-038_2026-12-28.md)
+keeps the historical ranking and both marginal distributions unchanged. At `4cd1ebf`, all
+33 then-open heads were ancestors; the two shared pairs were unchanged. Refresh the
+inventory, base and CI before any integration decision.
 
 ## Destination
 
