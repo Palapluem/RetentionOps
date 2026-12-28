@@ -421,6 +421,39 @@ def build_features(
     return records, _feature_quality(records, scanned, freeze, complete_through, cutoffs)
 
 
+class _InputWindow:
+    """The plan and exposure known at one prediction cutoff."""
+
+    def __init__(self, plan: Event, cutoff: date):
+        self.cutoff = cutoff
+        self.activity_start = max(plan.started_at, cutoff - timedelta(days=30))
+        self.payment_start = max(plan.started_at, cutoff - timedelta(days=90))
+
+    def contains(self, event: Event) -> bool:
+        if event.kind == "activity":
+            return self.activity_start <= event.occurred_at < self.cutoff
+        if event.kind == "payment_failed":
+            return self.payment_start <= event.occurred_at < self.cutoff
+        return False
+
+    def latest_available(
+        self, history: list[Event], known: list[Event], contributing: list[Event]
+    ) -> date:
+        latest = max(e.available_at for e in contributing)
+        # A correction can explain an absence even when its new date no longer qualifies.
+        # Only a later, already visible revision could advance the source clock.
+        corrections = {
+            e.event_id: e.available_at for e in known if e.revision > 1 and e.available_at > latest
+        }
+        if corrections:
+            for e in history:
+                if e.event_id not in corrections or e.deleted or e.available_at > self.cutoff:
+                    continue
+                if self.contains(e) or (e.kind == "subscription" and e.expiry_date == self.cutoff):
+                    latest = max(latest, corrections[e.event_id])
+        return latest
+
+
 def _customer_features(
     customer: str,
     history: list[Event],
@@ -446,19 +479,10 @@ def _customer_features(
         if len(plans) != 1:
             raise ValueError("Ambiguous subscription opportunity at cutoff")
         plan = plans[0]
-        activity_start = max(plan.started_at, cutoff - timedelta(days=30))
-        payment_start = max(plan.started_at, cutoff - timedelta(days=90))
+        window = _InputWindow(plan, cutoff)
         if profiles is not None:
             profiles.append(activity.activity_at(history, known, plan, cutoff))
-        active_events = [
-            e for e in known if e.kind == "activity" and activity_start <= e.occurred_at < cutoff
-        ]
-        payments = [
-            e
-            for e in known
-            if e.kind == "payment_failed" and payment_start <= e.occurred_at < cutoff
-        ]
-        contributing = [plan, *active_events, *payments]
+        contributing = [plan, *(e for e in known if window.contains(e))]
         horizon = cutoff + timedelta(days=LABEL_HORIZON_DAYS)
         # Include corrections that removed a previously qualifying renewal.
         relevant_ids = {
@@ -474,13 +498,17 @@ def _customer_features(
         yield Snapshot(
             customer_id=customer,
             as_of_date=cutoff,
-            active_days_30d=len({e.occurred_at for e in active_events if not e.deleted}),
-            payment_failures_90d=sum(not e.deleted for e in payments),
+            active_days_30d=len(
+                {e.occurred_at for e in contributing if e.kind == "activity" and not e.deleted}
+            ),
+            payment_failures_90d=sum(
+                e.kind == "payment_failed" and not e.deleted for e in contributing
+            ),
             tenure_months=max(1, (cutoff - plan.started_at).days // 30),
             monthly_fee=plan.monthly_fee,
             auto_renew=plan.auto_renew,
             feature_max_event_at=max(e.occurred_at for e in contributing),
-            source_max_available_at=max(e.available_at for e in contributing),
+            source_max_available_at=window.latest_available(history, known, contributing),
             churn_30d=int(not renewed),
             label_available_at=max([horizon, *(e.available_at for e in label_revisions)]),
             source_type="SYNTHETIC",
