@@ -1,5 +1,56 @@
 {
   "$defs": {
+    "CountChange": {
+      "additionalProperties": false,
+      "properties": {
+        "at_cutoff": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "At Cutoff",
+          "type": "integer"
+        },
+        "at_freeze": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "At Freeze",
+          "type": "integer"
+        },
+        "higher_rows": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Higher Rows",
+          "type": "integer"
+        },
+        "lower_rows": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Lower Rows",
+          "type": "integer"
+        },
+        "added": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Added",
+          "type": "integer"
+        },
+        "removed": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Removed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at_cutoff",
+        "at_freeze",
+        "higher_rows",
+        "lower_rows",
+        "added",
+        "removed"
+      ],
+      "title": "CountChange",
+      "type": "object"
+    },
     "FeatureShift": {
       "additionalProperties": false,
       "properties": {
@@ -114,6 +165,36 @@
       "title": "InputDrift",
       "type": "object"
     },
+    "InputRevisions": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "event-input-revisions-v1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "freeze": {
+          "title": "Freeze",
+          "type": "string"
+        },
+        "cutoffs": {
+          "items": {
+            "$ref": "#/$defs/RevisionMonth"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Cutoffs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "freeze",
+        "cutoffs"
+      ],
+      "title": "InputRevisions",
+      "type": "object"
+    },
     "MonthShift": {
       "additionalProperties": false,
       "properties": {
@@ -189,6 +270,42 @@
       ],
       "title": "MonthSize",
       "type": "object"
+    },
+    "RevisionMonth": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "eligible": {
+          "maximum": 11100000,
+          "minimum": 0,
+          "title": "Eligible",
+          "type": "integer"
+        },
+        "changed_rows": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Changed Rows",
+          "type": "integer"
+        },
+        "active_days_30d": {
+          "$ref": "#/$defs/CountChange"
+        },
+        "payment_failures_90d": {
+          "$ref": "#/$defs/CountChange"
+        }
+      },
+      "required": [
+        "cutoff",
+        "eligible",
+        "changed_rows",
+        "active_days_30d",
+        "payment_failures_90d"
+      ],
+      "title": "RevisionMonth",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -233,6 +350,9 @@
     },
     "input_drift": {
       "$ref": "#/$defs/InputDrift"
+    },
+    "input_revisions": {
+      "$ref": "#/$defs/InputRevisions"
     }
   },
   "required": [
@@ -242,7 +362,8 @@
     "freeze",
     "delivery",
     "receipt_sha256",
-    "input_drift"
+    "input_drift",
+    "input_revisions"
   ],
   "title": "InputInspection",
   "type": "object"

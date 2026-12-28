@@ -39,6 +39,7 @@ from .data import (
     sha256_file,
 )
 from .drift import InputDrift, InputInspection, InputMonitor
+from .revisions import InputRevisions, RevisionScan
 from .source_delivery import EVENT_SCHEMA, ExportScan, Feed, verify_export
 
 
@@ -176,6 +177,7 @@ def _scan_histories(
     cutoffs: tuple[date, ...] = CUTOFFS,
     profiles: list[activity.Activity] | None = None,
     export: ExportScan | None = None,
+    revisions: RevisionScan | None = None,
 ) -> tuple[list[Snapshot], dict]:
     if freeze is not None:
         if freeze > complete_through:
@@ -207,7 +209,9 @@ def _scan_histories(
             if export is not None:
                 export.add(customer, history)
             if freeze is not None:
-                records.extend(_customer_features(customer, history, freeze, cutoffs, profiles))
+                records.extend(
+                    _customer_features(customer, history, freeze, cutoffs, profiles, revisions)
+                )
         except ValueError as exc:
             # A gap or ambiguous plan may be resolved by a later block of this customer.
             # Keep reading until we know whether regrouping is necessary.
@@ -234,13 +238,19 @@ def _scan_file(
     freeze: date | None = None,
     profiles: list[activity.Activity] | None = None,
     export: ExportScan | None = None,
+    revisions: RevisionScan | None = None,
 ) -> tuple[list[Snapshot], dict, str]:
     """Scan source rows once when grouped. Derive snapshots only when a freeze is given."""
     digest = hashlib.sha256()
     try:
         with closing(_iter_events(path, digest)) as events:
             records, quality = _scan_histories(
-                events, complete_through, freeze, profiles=profiles, export=export
+                events,
+                complete_through,
+                freeze,
+                profiles=profiles,
+                export=export,
+                revisions=revisions,
             )
     except _InterleavedCustomers:
         # Discard partial observations before regrouping.
@@ -248,13 +258,15 @@ def _scan_file(
             profiles.clear()
         if export is not None:
             export.clear()
+        if revisions is not None:
+            revisions.clear()
     else:
         return records, quality, digest.hexdigest()
 
     digest = hashlib.sha256()
     with closing(_regrouped_events(path, digest)) as ordered:
         records, quality = _scan_histories(
-            ordered, complete_through, freeze, profiles=profiles, export=export
+            ordered, complete_through, freeze, profiles=profiles, export=export, revisions=revisions
         )
     return records, quality, digest.hexdigest()
 
@@ -454,16 +466,32 @@ class _InputWindow:
         return latest
 
 
+def _window_counts(events: Iterable[Event]) -> tuple[int, int]:
+    days = set()
+    failures = 0
+    for event in events:
+        if event.deleted:
+            continue
+        if event.kind == "activity":
+            days.add(event.occurred_at)
+        elif event.kind == "payment_failed":
+            failures += 1
+    return len(days), failures
+
+
 def _customer_features(
     customer: str,
     history: list[Event],
     freeze: date,
     cutoffs: tuple[date, ...],
     profiles: list[activity.Activity] | None = None,
+    revisions: RevisionScan | None = None,
 ) -> Iterator[Snapshot]:
     # Kind is invariant across revisions. Keep all renewal revisions for label maturity.
     renewals = [e for e in history if e.kind == "renewal" and e.available_at <= freeze]
     outcomes = visible_versions(renewals, freeze)
+    # Resolve corrections before testing occurrence dates. Hindsight is diagnostic only.
+    frozen = visible_versions(history, freeze) if revisions is not None else []
     for cutoff in cutoffs:
         known = visible_versions(history, cutoff)
         plans = [
@@ -483,6 +511,10 @@ def _customer_features(
         if profiles is not None:
             profiles.append(activity.activity_at(history, known, plan, cutoff))
         contributing = [plan, *(e for e in known if window.contains(e))]
+        counts = _window_counts(contributing)
+        if revisions is not None:
+            later = _window_counts(e for e in frozen if window.contains(e))
+            revisions.add(cutoff, counts, later)
         horizon = cutoff + timedelta(days=LABEL_HORIZON_DAYS)
         # Include corrections that removed a previously qualifying renewal.
         relevant_ids = {
@@ -498,12 +530,8 @@ def _customer_features(
         yield Snapshot(
             customer_id=customer,
             as_of_date=cutoff,
-            active_days_30d=len(
-                {e.occurred_at for e in contributing if e.kind == "activity" and not e.deleted}
-            ),
-            payment_failures_90d=sum(
-                e.kind == "payment_failed" and not e.deleted for e in contributing
-            ),
+            active_days_30d=counts[0],
+            payment_failures_90d=counts[1],
             tenure_months=max(1, (cutoff - plan.started_at).days // 30),
             monthly_fee=plan.monthly_fee,
             auto_renew=plan.auto_renew,
@@ -705,6 +733,8 @@ def _read_replay(
     freeze: date,
     activity_receipt: Path | None,
     source_receipt: Path | None = None,
+    *,
+    revisions: RevisionScan | None = None,
 ) -> _ReplayInputs:
     """Reconcile immutable inputs for both inspection and publication, without writing a release."""
     if activity_receipt is not None and source_receipt is not None:
@@ -717,7 +747,9 @@ def _read_replay(
         supplied = _read_receipt(activity_receipt, "activity")
     source, event_manifest, complete_through = _release_input(root, source_release_id)
     profiles = []
-    snapshots, scanned, checksum = _scan_file(source, complete_through, freeze, profiles, export)
+    snapshots, scanned, checksum = _scan_file(
+        source, complete_through, freeze, profiles, export, revisions
+    )
     _verify_scan(event_manifest, scanned, checksum)
     profiles.sort(key=attrgetter("customer_id", "as_of_date"))
     if any(
@@ -786,19 +818,29 @@ def _checked(inputs: _ReplayInputs, source_release_id: str, freeze: date) -> dic
     }
 
 
-def _monitor_inputs(snapshots: list[Snapshot], freeze: date) -> InputDrift:
+def _review_inputs(
+    root: Path,
+    source_release_id: str,
+    freeze: date,
+    activity_receipt: Path | None,
+    source_receipt: Path | None,
+) -> tuple[_ReplayInputs, InputDrift, InputRevisions]:
+    revisions = RevisionScan()
+    inputs = _read_replay(
+        root, source_release_id, freeze, activity_receipt, source_receipt, revisions=revisions
+    )
     monitor = InputMonitor()
-    for row in snapshots:
+    for row in inputs.snapshots:
         check_label_deadline(row.as_of_date, row.label_available_at, freeze)
         monitor.add(row)
-    return monitor.report()
+    return inputs, monitor.report(), revisions.report(freeze)
 
 
 def inspect_inputs(
     root: Path, source_release_id: str, freeze: date, *, source_receipt: Path | None = None
 ) -> dict:
     """Inspect an event release before staging. No job, model, or approval state."""
-    inputs = _read_replay(root, source_release_id, freeze, None, source_receipt)
+    inputs, drift, revisions = _review_inputs(root, source_release_id, freeze, None, source_receipt)
     proof = inputs.source_delivery
     return InputInspection(
         source_release_id=source_release_id,
@@ -807,7 +849,8 @@ def inspect_inputs(
         freeze=str(freeze),
         delivery="matched" if proof else "not_checked",
         receipt_sha256=proof["receipt_sha256"] if proof else None,
-        input_drift=_monitor_inputs(inputs.snapshots, freeze),
+        input_drift=drift,
+        input_revisions=revisions,
     ).model_dump(mode="json")
 
 
@@ -822,10 +865,10 @@ def prepare_features_from_release(
     """Derive and atomically publish features from a previously ingested event release."""
     from .data import ingest_snapshots
 
-    event_manifest, snapshots, profiles, quality, activity_summary, delivery = _read_replay(
+    inputs, drift, revisions = _review_inputs(
         root, source_release_id, freeze, activity_receipt, source_receipt
     )
-    monitoring = _monitor_inputs(snapshots, freeze)
+    event_manifest, snapshots, profiles, quality, activity_summary, delivery = inputs
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
@@ -886,7 +929,8 @@ def prepare_features_from_release(
     source_manifest = {
         **source_manifest,
         "events": event_manifest,
-        "input_drift": monitoring.model_dump(mode="json"),
+        "input_drift": drift.model_dump(mode="json"),
+        "input_revisions": revisions.model_dump(mode="json"),
         "activity": activity_summary,
         **({"source_delivery": delivery} if delivery is not None else {}),
         "activity_parquet_sha256": activity_hash,

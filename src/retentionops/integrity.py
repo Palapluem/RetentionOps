@@ -52,6 +52,10 @@ class CohortTotals:
     eligible: int = 0
     churned: int = 0
     active_days: int = 0
+    active_rows: int = 0
+    full_activity_rows: int = 0
+    payment_failures: int = 0
+    rows_with_failures: int = 0
     auto_renew: int = 0
     last_label: date = date.min
 
@@ -132,6 +136,10 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         cohort.eligible += 1
         cohort.churned += row.churn_30d
         cohort.active_days += row.active_days_30d
+        cohort.active_rows += row.active_days_30d > 0
+        cohort.full_activity_rows += row.active_days_30d == 30
+        cohort.payment_failures += row.payment_failures_90d
+        cohort.rows_with_failures += row.payment_failures_90d > 0
         cohort.auto_renew += row.auto_renew
         cohort.last_label = max(cohort.last_label, row.label_available_at)
 

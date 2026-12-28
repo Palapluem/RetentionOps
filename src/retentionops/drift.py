@@ -7,6 +7,7 @@ from pydantic import Field
 
 from .data import CUTOFFS, FEATURES, Snapshot
 from .delivery import Digest, Evidence, ReleaseId
+from .revisions import InputRevisions
 
 SCHEMA = "event-input-drift-v1"
 MINIMUM_ROWS = 100
@@ -72,6 +73,7 @@ class InputInspection(Evidence):
     delivery: Literal["matched", "not_checked"]
     receipt_sha256: Digest | None
     input_drift: InputDrift
+    input_revisions: InputRevisions
 
 
 def _feature_shift(name: str, baseline: list[int], current: list[int]) -> FeatureShift:
