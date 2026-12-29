@@ -417,6 +417,41 @@ def test_missing_alert_evidence_cannot_be_silently_reissued(tmp_path, command, d
     command("--no-delivery", observed=LATER, code=1)
 
 
+@pytest.mark.parametrize("damage", ["missing", "reattributed"])
+def test_alert_history_survives_a_gap_in_the_finding(tmp_path, command, damage):
+    # Day 1: coverage unknown. Day 2: covered. Day 3: unknown again for this intake.
+    def observe(day, *, unknown, code):
+        controls = {"renewal": None} if unknown else {}
+        args = delivery(tmp_path, rows(), through=controls, observed=day)
+        return command(*args, observed=day, code=code)
+
+    first = observe(DUE, unknown=True, code=4)
+    second = observe(LATER, unknown=False, code=5)
+    assert first["new_alerts"] == 2 and second["new_alerts"] == 0
+    log = tmp_path / "artifacts/quality.sqlite"
+    with sqlite3.connect(log) as db:
+        if damage == "missing":
+            db.execute("DELETE FROM quality_alerts WHERE finding='renewal_unreported'")
+        else:
+            # The second review also reports limited support, but it wasn't the first.
+            db.execute(
+                "UPDATE quality_alerts SET first_run=? WHERE finding='limited_support'",
+                (second["review"]["run_id"],),
+            )
+    before = sha256_file(log)
+    observe("2026-11-06", unknown=True, code=1)
+    assert sha256_file(log) == before
+
+
+def test_unusable_history_directory_is_not_an_empty_log(tmp_path, command):
+    (tmp_path / "artifacts").write_text("private-sentinel")
+    client = TestClient(create_app(tmp_path))
+    assert client.get(STATUS).json()["quality_reviews"] is None
+    assert client.get(STATUS, params={"quality_run": "a" * 64}).status_code == 409
+    command("--no-delivery", code=1)
+    assert (tmp_path / "artifacts").read_text() == "private-sentinel"
+
+
 def test_repeated_alert_scope_and_bounded_read_only_history(tmp_path, command):
     client = TestClient(create_app(tmp_path))
     latest = [command("--no-delivery", source=f"feed-{n}", code=4) for n in range(12)]
@@ -429,6 +464,22 @@ def test_repeated_alert_scope_and_bounded_read_only_history(tmp_path, command):
         assert client.get(f"{STATUS}?{query}").status_code == 422
     assert client.get(f"{STATUS}?quality_run={key}").status_code == 200
     assert {p: sha256_file(p) for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_legacy_freeze_parsing_does_not_relax_the_schedule(tmp_path, command, monkeypatch, capsys):
+    args = delivery(tmp_path, rows())
+    args[-1] = "20261103"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["retentionops", "inspect-inputs", "--root", str(tmp_path), *map(str, args[:2] + args[4:])],
+    )
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["delivery"] == "matched"
+    command(*args, target="20261103", code=2)
+    args[-1] = "private-sentinel"
+    command(*args, code=2)
+    assert not (tmp_path / "artifacts").exists()
 
 
 def test_no_rewritten_deadline_backdated_arrival_or_disappearing_batch(tmp_path, command):

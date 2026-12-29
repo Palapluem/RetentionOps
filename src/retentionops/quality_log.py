@@ -16,9 +16,6 @@ CREATE TABLE IF NOT EXISTS quality_runs (
     evidence TEXT NOT NULL CHECK(length(CAST(evidence AS BLOB)) <= 8192)
 );
 CREATE INDEX IF NOT EXISTS quality_scope ON quality_runs(policy, source, target, seq);
-CREATE INDEX IF NOT EXISTS quality_intake ON quality_runs(
-    policy, source, target, json_extract(evidence, '$.freshness.delivery.source_release_id')
-);
 CREATE TABLE IF NOT EXISTS quality_alerts (
     policy TEXT NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL, finding TEXT NOT NULL,
     first_run TEXT NOT NULL REFERENCES quality_runs(run_id),
@@ -29,15 +26,17 @@ _SELECT = """SELECT run_id, policy, source, target,
     CASE WHEN length(CAST(evidence AS BLOB)) <= 8192 THEN evidence END FROM quality_runs"""
 
 
-def _path(root: Path) -> Path:
+def _store(root: Path) -> tuple[Path, bool]:
     path = root / "artifacts/quality.sqlite"
-    if path.parent.is_symlink() or path.is_symlink():
+    if path.parent.is_symlink():
         raise ValueError("Invalid observation store")
-    if path.exists():
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Invalid observation store")
-    return path
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return path, False
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Invalid observation store")
+    return path, True
 
 
 def _decode(row: tuple) -> QualityReview:
@@ -72,8 +71,8 @@ def _verified(conn: sqlite3.Connection, row: tuple) -> QualityReview:
 def recent_reviews(root: Path) -> list[QualityReview] | None:
     """One read-only snapshot. None means unreadable, [] means nothing was recorded."""
     try:
-        path = _path(root)
-        if not path.exists():
+        path, exists = _store(root)
+        if not exists:
             return []
         uri = path.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as conn:
@@ -87,7 +86,7 @@ def recent_reviews(root: Path) -> list[QualityReview] | None:
         return None
 
 
-def _check_next(conn: sqlite3.Connection, prior: QualityReview, current: QualityReview) -> None:
+def _check_next(prior: QualityReview, current: QualityReview, seen: set[str]) -> None:
     old, new = prior.freshness, current.freshness
     if new.due_on != old.due_on or new.observed_on < old.observed_on:
         raise ValueError("Conflicting schedule or older observation")
@@ -108,38 +107,54 @@ def _check_next(conn: sqlite3.Connection, prior: QualityReview, current: Quality
             or current.checks != prior.checks
         ):
             raise ValueError("Conflicting evidence for an existing intake")
-    elif conn.execute(
-        "SELECT 1 FROM quality_runs WHERE policy=? AND source=? AND target=? "
-        "AND json_extract(evidence, '$.freshness.delivery.source_release_id')=? LIMIT 1",
-        (*current.scope(), new.delivery.source_release_id),
-    ).fetchone():
+    elif new.delivery.source_release_id in seen:
         raise ValueError("Cannot substitute a superseded delivery for a new intake")
+
+
+def _check_scope(conn: sqlite3.Connection, current: QualityReview) -> bool:
+    """Replay just this schedule under the writer lock. Return True for an exact retry."""
+    where = " WHERE policy=? AND source=? AND target=?"
+    scope = current.scope()
+    prior = None
+    seen = set()
+    first = {}
+    for row in conn.execute(_SELECT + where + " ORDER BY seq", scope):
+        review = _decode(row)
+        if prior:
+            _check_next(prior, review, seen)
+        if review.freshness.delivery:
+            seen.add(review.freshness.delivery.source_release_id)
+        for finding in review.findings:
+            if finding != "pending":
+                first.setdefault(finding, review.run_id)
+        prior = review
+    # A reason can disappear and recur. Checking only the last observation would
+    # allow a lost alert to be reissued, or a later run to be called the first.
+    alerts = conn.execute("SELECT finding, first_run FROM quality_alerts" + where, scope)
+    if dict(alerts) != first:
+        raise ValueError("Alert history does not match first observations")
+    if prior == current:
+        return True
+    if prior:
+        _check_next(prior, current, seen)
+    return False
 
 
 def append_review(root: Path, observation: Observation) -> RecordedReview:
     review = evaluate(observation)
-    path = _path(root)
+    path, exists = _store(root)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    create = not path.exists()
-    if create:
+    if not exists:
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     uri = path.resolve().as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn, conn:
         conn.execute("PRAGMA foreign_keys = ON")
         # Missing tables in an existing log are damage, not an empty history.
-        if create:
+        if not exists:
             conn.executescript("BEGIN IMMEDIATE;" + _SCHEMA + "COMMIT;")
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("SELECT first_run FROM quality_alerts LIMIT 0")
-        last = conn.execute(
-            _SELECT + " WHERE policy=? AND source=? AND target=? ORDER BY seq DESC LIMIT 1",
-            review.scope(),
-        ).fetchone()
-        if last:
-            prior = _verified(conn, last)
-            if prior == review:
-                return RecordedReview(review=review, new_alerts=0)
-            _check_next(conn, prior, review)
+        if _check_scope(conn, review):
+            return RecordedReview(review=review, new_alerts=0)
         before = conn.total_changes
         saved = conn.execute(
             "INSERT INTO quality_runs(run_id,policy,source,target,evidence) VALUES(?,?,?,?,?)",
