@@ -43,7 +43,7 @@ jobs:
       - name: Verify generated wire contracts
         run: |
           python scripts/export_contracts.py
-          git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/input-drift-policy.json
+          git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/*-policy.json
       - name: Install isolated serving environment
         id: install_api
         run: |
@@ -136,6 +136,8 @@ jobs:
         run: docker compose run --rm --no-deps -T pipeline python -I - requirements.lock --project pyproject.toml < scripts/check_python_inventory.py
       - name: Distinguish a matched export from an overdue feed in a disposable root
         run: docker compose run --rm --no-deps -T pipeline python - < scripts/rehearse_freshness.py
+      - name: Rehearse quality decisions, failed alert writes, retransmission and restore
+        run: docker compose run --rm --no-deps -T pipeline python - < scripts/rehearse_quality.py
       - run: docker compose run --rm pipeline
       - run: curl --fail http://127.0.0.1:8000/ready
       - name: Verify failed and successful restores through the web proxy
@@ -221,6 +223,21 @@ jobs:
               assert b'renewal:' in error
               assert run('inspect-inputs', *bad, expected=1) == error
               assert run('run-events', *bad, expected=1) == error
+              # A timely but damaged transfer is a candidate rejection, never a new job.
+              control = Path(scratch) / 'status'
+              control.write_text(json.dumps(dict(
+                  schema_version='synthetic-feed-status-v1', source_release_id=bad[1],
+                  received_on='2026-11-04', observed_on='2026-11-04',
+                  through=dict.fromkeys(('subscription', 'activity', 'payment_failed',
+                                         'renewal', 'cancellation'), '2026-11-03'))))
+              command = ['retentionops', 'record-quality', '--root', '/workspace', *bad,
+                         '--source-id', 'transfer', '--as-of', '2026-11-03', '--feed-status', control,
+                         '--expected-through', '2026-11-03', '--due-on', '2026-11-04',
+                         '--observed-on', '2026-11-04']
+              for alerts in (1, 0):
+                  result = subprocess.run(command, capture_output=True)
+                  assert result.returncode == 6 and not result.stderr
+                  assert json.loads(result.stdout)['new_alerts'] == alerts
               # A separate producer export matches in transit but violates June's deadline.
               rows = [json.loads(line) for line in original.read_bytes().splitlines()]
               june = next(r for r in rows if r['kind'] == 'renewal' and r['expiry_date'] == '2026-06-30')
@@ -251,6 +268,16 @@ jobs:
           diagnostic = failed['source_failure']
           assert active['delivery'] == 'matched' and diagnostic['receipt_sha256'] == active['receipt_sha256']
           assert diagnostic['source_release_id'] != status['event_release_id']
+          path = 'http://127.0.0.1:3000/api/retention/system-status'
+          with urllib.request.urlopen(path, timeout=10) as response:
+              system = json.load(response)
+          review, = system['quality_reviews']
+          assert review['action'] == 'reject' and review['findings'] == ['receipt_rejected']
+          assert review['freshness']['state'] == 'covered'
+          assert review['quarantine_ref'] == diagnostic['source_release_id']
+          assert system['active_release']['model_version'] == status['model_version']
+          with urllib.request.urlopen(path + '?quality_run=' + review['run_id'], timeout=10) as response:
+              assert json.load(response)['quality_reviews'] == [review]
           assert [row['feed'] for row in diagnostic['differences']] == ['renewal'] and not diagnostic['cutoffs']
           assert workspace['risk']['model_version'] == published['model_version'] == status['model_version']
           assert workspace['risk']['total'] == 150
