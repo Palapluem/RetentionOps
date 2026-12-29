@@ -1,0 +1,449 @@
+{
+  "$defs": {
+    "CandidateChecks": {
+      "additionalProperties": false,
+      "properties": {
+        "freeze": {
+          "format": "date",
+          "title": "Freeze",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "matched",
+            "receipt_rejected",
+            "label_embargo",
+            "invalid_inputs"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "receipt_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Receipt Sha256"
+        },
+        "signals": {
+          "$ref": "#/$defs/Signals"
+        },
+        "limited_support": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limited Support"
+        },
+        "input_shift": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Input Shift"
+        },
+        "count_changes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Changes"
+        }
+      },
+      "required": [
+        "freeze",
+        "outcome",
+        "receipt_sha256",
+        "signals",
+        "limited_support",
+        "input_shift",
+        "count_changes"
+      ],
+      "title": "CandidateChecks",
+      "type": "object"
+    },
+    "DeliveryCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "source_release_id": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+          "title": "Source Release Id",
+          "type": "string"
+        },
+        "received_on": {
+          "format": "date",
+          "title": "Received On",
+          "type": "string"
+        },
+        "received_late_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Received Late Days",
+          "type": "integer"
+        },
+        "complete_through": {
+          "format": "date",
+          "title": "Complete Through",
+          "type": "string"
+        },
+        "export_gap_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Export Gap Days",
+          "type": "integer"
+        },
+        "feeds": {
+          "items": {
+            "$ref": "#/$defs/FeedCheck"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "title": "Feeds",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_release_id",
+        "received_on",
+        "received_late_days",
+        "complete_through",
+        "export_gap_days",
+        "feeds"
+      ],
+      "title": "DeliveryCheck",
+      "type": "object"
+    },
+    "FeedCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "feed": {
+          "enum": [
+            "subscription",
+            "activity",
+            "payment_failed",
+            "renewal",
+            "cancellation"
+          ],
+          "title": "Feed",
+          "type": "string"
+        },
+        "revisions": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Revisions",
+          "type": "integer"
+        },
+        "last_occurred_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Occurred At"
+        },
+        "last_available_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Available At"
+        },
+        "through": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Through"
+        },
+        "gap_days": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gap Days"
+        },
+        "state": {
+          "enum": [
+            "covered",
+            "behind",
+            "unreported"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feed",
+        "revisions",
+        "last_occurred_at",
+        "last_available_at",
+        "through",
+        "gap_days",
+        "state"
+      ],
+      "title": "FeedCheck",
+      "type": "object"
+    },
+    "FreshnessReport": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "source-freshness-v1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_type": {
+          "const": "SYNTHETIC",
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "expected_through": {
+          "format": "date",
+          "title": "Expected Through",
+          "type": "string"
+        },
+        "due_on": {
+          "format": "date",
+          "title": "Due On",
+          "type": "string"
+        },
+        "observed_on": {
+          "format": "date",
+          "title": "Observed On",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "covered",
+            "pending",
+            "overdue",
+            "late"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_type",
+        "source_id",
+        "expected_through",
+        "due_on",
+        "observed_on",
+        "state",
+        "delivery"
+      ],
+      "title": "FreshnessReport",
+      "type": "object"
+    },
+    "QualityReview": {
+      "additionalProperties": false,
+      "properties": {
+        "policy_version": {
+          "const": "quality-review-v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "freshness": {
+          "$ref": "#/$defs/FreshnessReport"
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateChecks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "reject",
+            "hold",
+            "wait",
+            "investigate",
+            "checks_met"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "findings": {
+          "items": {
+            "enum": [
+              "receipt_rejected",
+              "label_embargo",
+              "invalid_inputs",
+              "missing_delivery",
+              "late_receipt",
+              "export_behind",
+              "subscription_behind",
+              "subscription_unreported",
+              "activity_behind",
+              "activity_unreported",
+              "payment_failed_behind",
+              "payment_failed_unreported",
+              "renewal_behind",
+              "renewal_unreported",
+              "cancellation_behind",
+              "cancellation_unreported",
+              "pending",
+              "similar_plan_groups",
+              "high_fee_plans",
+              "high_payment_days",
+              "limited_support",
+              "input_shift",
+              "count_changes"
+            ],
+            "type": "string"
+          },
+          "maxItems": 23,
+          "title": "Findings",
+          "type": "array"
+        },
+        "quarantine_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quarantine Ref"
+        }
+      },
+      "required": [
+        "policy_version",
+        "freshness",
+        "checks",
+        "run_id",
+        "action",
+        "findings",
+        "quarantine_ref"
+      ],
+      "title": "QualityReview",
+      "type": "object"
+    },
+    "Signals": {
+      "additionalProperties": false,
+      "properties": {
+        "similar_plan_groups": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Similar Plan Groups",
+          "type": "integer"
+        },
+        "high_fee_plans": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "High Fee Plans",
+          "type": "integer"
+        },
+        "high_payment_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "High Payment Days",
+          "type": "integer"
+        },
+        "multiple_payment_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Multiple Payment Days",
+          "type": "integer"
+        },
+        "repeated_activity_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Repeated Activity Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "similar_plan_groups",
+        "high_fee_plans",
+        "high_payment_days",
+        "multiple_payment_days",
+        "repeated_activity_days"
+      ],
+      "title": "Signals",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "review": {
+      "$ref": "#/$defs/QualityReview"
+    },
+    "new_alerts": {
+      "maximum": 23,
+      "minimum": 0,
+      "title": "New Alerts",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "review",
+    "new_alerts"
+  ],
+  "title": "RecordedReview",
+  "type": "object"
+}

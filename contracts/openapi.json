@@ -537,6 +537,25 @@
       "get": {
         "summary": "System Status",
         "operationId": "system_status_api_v1_system_status_get",
+        "parameters": [
+          {
+            "name": "quality_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quality Run"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -559,6 +578,26 @@
                 }
               }
             },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid, repeated or unsupported filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Quality observation changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -788,6 +827,85 @@
           "sharp_decline"
         ],
         "title": "ActivitySummary"
+      },
+      "CandidateChecks": {
+        "properties": {
+          "freeze": {
+            "type": "string",
+            "format": "date",
+            "title": "Freeze"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "receipt_rejected",
+              "label_embargo",
+              "invalid_inputs"
+            ],
+            "title": "Outcome"
+          },
+          "receipt_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Sha256"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/Signals"
+          },
+          "limited_support": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limited Support"
+          },
+          "input_shift": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Shift"
+          },
+          "count_changes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "freeze",
+          "outcome",
+          "receipt_sha256",
+          "signals",
+          "limited_support",
+          "input_shift",
+          "count_changes"
+        ],
+        "title": "CandidateChecks"
       },
       "Cohort": {
         "properties": {
@@ -1294,6 +1412,57 @@
         "title": "DataQualitySummary",
         "description": "Aggregate-only source, maturity, reconciliation, and holdout facts."
       },
+      "DeliveryCheck": {
+        "properties": {
+          "source_release_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+            "title": "Source Release Id"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Received On"
+          },
+          "received_late_days": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Received Late Days"
+          },
+          "complete_through": {
+            "type": "string",
+            "format": "date",
+            "title": "Complete Through"
+          },
+          "export_gap_days": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Export Gap Days"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/FeedCheck"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Feeds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_release_id",
+          "received_on",
+          "received_late_days",
+          "complete_through",
+          "export_gap_days",
+          "feeds"
+        ],
+        "title": "DeliveryCheck"
+      },
       "DeliveryDiagnostic": {
         "properties": {
           "source_release_id": {
@@ -1439,6 +1608,97 @@
         ],
         "title": "FeatureShift"
       },
+      "FeedCheck": {
+        "properties": {
+          "feed": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "activity",
+              "payment_failed",
+              "renewal",
+              "cancellation"
+            ],
+            "title": "Feed"
+          },
+          "revisions": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revisions"
+          },
+          "last_occurred_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Occurred At"
+          },
+          "last_available_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Available At"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
+          },
+          "gap_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Days"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "covered",
+              "behind",
+              "unreported"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "feed",
+          "revisions",
+          "last_occurred_at",
+          "last_available_at",
+          "through",
+          "gap_days",
+          "state"
+        ],
+        "title": "FeedCheck"
+      },
       "FeedDifference": {
         "properties": {
           "feed": {
@@ -1518,6 +1778,73 @@
           "logical_events"
         ],
         "title": "FeedTotals"
+      },
+      "FreshnessReport": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "source-freshness-v1",
+            "title": "Schema Version"
+          },
+          "source_type": {
+            "type": "string",
+            "const": "SYNTHETIC",
+            "title": "Source Type"
+          },
+          "source_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "title": "Source Id"
+          },
+          "expected_through": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Through"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Due On"
+          },
+          "observed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Observed On"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "covered",
+              "pending",
+              "overdue",
+              "late"
+            ],
+            "title": "State"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "source_type",
+          "source_id",
+          "expected_through",
+          "due_on",
+          "observed_on",
+          "state",
+          "delivery"
+        ],
+        "title": "FreshnessReport"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2347,6 +2674,101 @@
         ],
         "title": "Overview"
       },
+      "QualityReview": {
+        "properties": {
+          "policy_version": {
+            "type": "string",
+            "const": "quality-review-v1",
+            "title": "Policy Version"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/FreshnessReport"
+          },
+          "checks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateChecks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Run Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "hold",
+              "wait",
+              "investigate",
+              "checks_met"
+            ],
+            "title": "Action"
+          },
+          "findings": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "receipt_rejected",
+                "label_embargo",
+                "invalid_inputs",
+                "missing_delivery",
+                "late_receipt",
+                "export_behind",
+                "subscription_behind",
+                "subscription_unreported",
+                "activity_behind",
+                "activity_unreported",
+                "payment_failed_behind",
+                "payment_failed_unreported",
+                "renewal_behind",
+                "renewal_unreported",
+                "cancellation_behind",
+                "cancellation_unreported",
+                "pending",
+                "similar_plan_groups",
+                "high_fee_plans",
+                "high_payment_days",
+                "limited_support",
+                "input_shift",
+                "count_changes"
+              ]
+            },
+            "type": "array",
+            "maxItems": 23,
+            "title": "Findings"
+          },
+          "quarantine_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantine Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "policy_version",
+          "freshness",
+          "checks",
+          "run_id",
+          "action",
+          "findings",
+          "quarantine_ref"
+        ],
+        "title": "QualityReview"
+      },
       "Ready": {
         "properties": {
           "status": {
@@ -2690,6 +3112,50 @@
         ],
         "title": "ScoreExplanation"
       },
+      "Signals": {
+        "properties": {
+          "similar_plan_groups": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Similar Plan Groups"
+          },
+          "high_fee_plans": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "High Fee Plans"
+          },
+          "high_payment_days": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "High Payment Days"
+          },
+          "multiple_payment_days": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Multiple Payment Days"
+          },
+          "repeated_activity_days": {
+            "type": "integer",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Repeated Activity Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "similar_plan_groups",
+          "high_fee_plans",
+          "high_payment_days",
+          "multiple_payment_days",
+          "repeated_activity_days"
+        ],
+        "title": "Signals"
+      },
       "SourceDelivery": {
         "properties": {
           "schema_version": {
@@ -2880,6 +3346,20 @@
               }
             ]
           },
+          "quality_reviews": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QualityReview"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Reviews"
+          },
           "model_artifact_state": {
             "type": "string",
             "enum": [
@@ -2925,6 +3405,7 @@
           "score_cutoff",
           "active_release",
           "quality_summary",
+          "quality_reviews",
           "model_artifact_state",
           "source_truth",
           "infrastructure",

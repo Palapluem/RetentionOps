@@ -8,6 +8,7 @@ from retentionops.data import Snapshot
 from retentionops.drift import InputInspection, policy
 from retentionops.events import Event
 from retentionops.freshness import FeedStatus, FreshnessReport
+from retentionops.quality import HIGH_FEE, HIGH_PAYMENTS, POLICY, RULES, RecordedReview
 
 # TypeScript expresses shape, not runtime bounds or formats. Anything else must be
 # deliberately supported before it can appear beside a recognized shape.
@@ -83,11 +84,14 @@ def main():
         ("input_inspection.schema.json", InputInspection.model_json_schema()),
         ("feed_status.schema.json", FeedStatus.model_json_schema()),
         ("source_freshness.schema.json", FreshnessReport.model_json_schema()),
+        ("recorded_quality.schema.json", RecordedReview.model_json_schema()),
     ):
         (contracts / name).write_text(json.dumps(schema, indent=2) + "\n")
     target = contracts.parent / "apps/web/lib/schema.d.ts"
     target.write_text(types)
     target.with_name("input-drift-policy.json").write_text(json.dumps(policy(), indent=2) + "\n")
+    quality = dict(version=POLICY, highFee=HIGH_FEE, highPayments=HIGH_PAYMENTS, rules=RULES)
+    target.with_name("quality-policy.json").write_text(json.dumps(quality, indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -38,9 +38,14 @@ from .data import (
     read_manifest,
     sha256_file,
 )
+from .delivery import SOURCE_ID
 from .drift import InputDrift, InputInspection, InputMonitor
 from .revisions import InputRevisions, RevisionScan
 from .source_delivery import EVENT_SCHEMA, ExportScan, Feed, verify_export
+
+
+class DuplicateRevisionError(ValueError):
+    """A physical revision key was repeated, not merely a calendar date."""
 
 
 class Event(BaseModel):
@@ -156,7 +161,7 @@ def _validate_history(history: list[Event]) -> set[str]:
     for rows in versions.values():
         rows.sort(key=lambda e: e.revision)
         if len({e.revision for e in rows}) != len(rows):
-            raise ValueError("Duplicate event revision")
+            raise DuplicateRevisionError("Duplicate event revision")
         if any(e.revision != expected for expected, e in enumerate(rows, start=1)):
             raise ValueError("Complete event revision history starting at 1 is required")
         if len({(e.customer_id, e.kind) for e in rows}) != 1:
@@ -223,9 +228,10 @@ def _scan_histories(
         except ValueError as exc:
             # A gap or ambiguous plan may be resolved by a later block of this customer.
             # Keep reading until we know whether regrouping is necessary.
-            problem = str(exc)
+            kind = DuplicateRevisionError if isinstance(exc, DuplicateRevisionError) else ValueError
+            problem = kind(str(exc))
     if problem is not None:
-        raise ValueError(problem)
+        raise problem
     if not rows:
         raise ValueError("Empty event source")
     records.sort(key=attrgetter("customer_id"))  # Stable within the requested cutoff order.
@@ -319,7 +325,6 @@ def _publish_immutable_release(
     staged_release.rename(release)
 
 
-SOURCE_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _RELEASE_ID = re.compile(r"^(?P<source>[a-z][a-z0-9-]{0,39})-(?P<identity>[0-9a-f]{64})$")
 
 

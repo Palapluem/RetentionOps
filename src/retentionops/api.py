@@ -199,12 +199,31 @@ def create_app(root: Path | None = None) -> FastAPI:
             return serving.JobPage(publication_present=False, items=[], unfinished=None)
         return query(serving.jobs)  # Operational history does not scan the publication.
 
-    @application.get(
-        "/api/v1/system-status", response_model=SystemStatus, responses={503: BUSY_RESPONSE}
-    )
-    def system_status():
+    def inspect_local():
         with verification_slot():
             return inspect_system(data_root)
+
+    @application.get(
+        "/api/v1/system-status",
+        response_model=SystemStatus,
+        responses={
+            503: BUSY_RESPONSE,
+            422: FILTER_ERRORS[422],
+            409: {"model": ErrorDetail, "description": "Quality observation changed"},
+        },
+    )
+    def system_status(
+        request: Request,
+        quality_run: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
+    ):
+        check_filters(request, {"quality_run"})
+        status = inspect_local()
+        reviews = status.quality_reviews
+        if quality_run is not None and (not reviews or reviews[0].run_id != quality_run):
+            raise HTTPException(
+                409, "Quality observation changed or is unavailable. Open System again."
+            )
+        return status
 
     @application.post(
         "/api/v1/insights",
@@ -232,7 +251,7 @@ def create_app(root: Path | None = None) -> FastAPI:
                 raise HTTPException(
                     403, "Local insight must be requested through the same-origin UI"
                 )
-            result = generate_insight(system_status)
+            result = generate_insight(inspect_local)
             outcome = result.reason or result.status
             return result
         except HTTPException as exc:
