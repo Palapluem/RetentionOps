@@ -19,6 +19,7 @@ const reviewQueries = new Set([
   "top_pct",
 ]);
 const getQueries: Record<string, Set<string>> = {
+  "system-status": new Set(["quality_run"]),
   workspace: reviewQueries,
   risk: reviewQueries,
   customers: new Set(["model_version"]),

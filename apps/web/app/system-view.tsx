@@ -2,25 +2,31 @@
 
 import { CircleAlert, CircleCheck, ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import {
   type DataQualitySummary,
   modelNames,
   number,
   percent,
+  ReviewConflict,
   readData,
   type SystemData,
   shortDate,
   timestamp,
 } from "../lib/data";
+import { verifiedReviews } from "../lib/quality";
+import { digest } from "../lib/source-delivery";
 import { DriftNotice } from "./input-drift";
 import { RevisionNotice } from "./input-revisions";
 import { InsightPanel } from "./insight-panel";
+import { QualityCenter, QualityNotice } from "./quality-center";
 import { ReviewCurve } from "./review-curve";
 import { Frame, RunHistoryTable, UnfinishedNotice } from "./workspace";
 
 type LoadState =
   | { kind: "loading" }
+  | { kind: "conflict" }
   | { kind: "error"; message: string }
   | { kind: "ready"; data: SystemData; signal: AbortSignal };
 
@@ -285,21 +291,50 @@ function ReleaseEvidence({ data }: { data: SystemData }) {
 }
 
 export default function SystemView() {
-  const [revision, setRevision] = useState(0);
-  return <SystemContent key={revision} refresh={() => setRevision((value) => value + 1)} />;
+  return (
+    <Suspense fallback={<p role="status">Loading system status…</p>}>
+      <SystemRoute />
+    </Suspense>
+  );
 }
 
-function SystemContent({ refresh }: { refresh: () => void }) {
+function SystemRoute() {
+  const [revision, setRevision] = useState(0);
+  const pins = useSearchParams().getAll("quality_run");
+  const pin = pins.length > 1 ? "" : pins[0];
+  return (
+    <SystemContent
+      key={JSON.stringify([revision, pin])}
+      pin={pin}
+      refresh={() => setRevision((value) => value + 1)}
+    />
+  );
+}
+
+async function readSystem(pin: string | undefined, signal: AbortSignal) {
+  if (pin !== undefined && !digest(pin)) throw new ReviewConflict();
+  const data = await readData<SystemData>(
+    pin ? `system-status?quality_run=${pin}` : "system-status",
+    signal,
+  );
+  const reviews = await verifiedReviews(data.quality_reviews);
+  if (pin && pin !== reviews?.[0]?.run_id) throw new ReviewConflict();
+  return { ...data, quality_reviews: reviews };
+}
+
+function SystemContent({ refresh, pin }: { refresh: () => void; pin: string | undefined }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   useEffect(() => {
     const controller = new AbortController();
-    readData<SystemData>("system-status", controller.signal)
+    readSystem(pin, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted)
           setState({ kind: "ready", data, signal: controller.signal });
       })
       .catch((error) => {
-        if (!controller.signal.aborted)
+        if (controller.signal.aborted) return;
+        if (error instanceof ReviewConflict) setState({ kind: "conflict" });
+        else
           setState({
             kind: "error",
             message:
@@ -307,7 +342,22 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           });
       });
     return () => controller.abort();
-  }, []);
+  }, [pin]);
+  if (state.kind === "conflict")
+    return (
+      <Frame view="system" refresh={refresh}>
+        <section className="panel error-state" role="alert">
+          <h2>Check the delivery observation</h2>
+          <p>
+            This link no longer identifies the last verified check. Open the latest observations
+            before deciding.
+          </p>
+          <a className="text-link" href="/#quality-center">
+            Open Data Quality Center
+          </a>
+        </section>
+      </Frame>
+    );
   if (state.kind === "loading")
     return (
       <Frame view="system" refresh={refresh}>
@@ -418,6 +468,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
           before restoring this release.
         </p>
       )}
+      <QualityNotice data={data} />
       <DriftNotice data={data} />
       <RevisionNotice data={data} />
       {quality && <ReviewCurve quality={quality} />}
@@ -426,6 +477,7 @@ function SystemContent({ refresh }: { refresh: () => void }) {
         <InsightPanel quality={quality} signal={signal} refresh={refresh} />
       </div>
       <Quality quality={quality} empty={empty} />
+      <QualityCenter data={data} />
       <ReleaseEvidence data={data} />
       <section className="panel" id="pipeline-attempts" tabIndex={-1}>
         <div className="section-heading">
