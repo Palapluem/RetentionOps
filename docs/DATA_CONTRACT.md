@@ -52,6 +52,14 @@ simulated churn within 30 days of cutoff. It is not a KKBox label, a no-activity
 real observed renewal failure. Repeated customers are independent simulated monthly
 observations; a prior positive does not remove a customer from later cohorts.
 
+## Delivery schedule
+
+The [synthetic feed control](../contracts/feed_status.schema.json) describes one received
+event release on one observation day, not one subscriber or cutoff. The [freshness report](../contracts/source_freshness.schema.json)
+compares it with an independent target or records explicit absence. Neither is an input to
+training or evidence of real-world data rights. See [scope and date rules](EVENT_CONTRACT.md#scheduled-delivery-source-freshness-v1)
+and the [private pilot decisions](PRIVATE_PILOT.md).
+
 ## Lineage and storage
 
 [Source policy v2](../contracts/source_policy.json) distinguishes the snapshot manifest

@@ -5,6 +5,8 @@ Next.js analyst workspace. **Local synthetic implementation under development.**
 GCS/BigQuery adapter is fake-client tested only. GCP deployment, real-data access, production
 authentication and release gates remain open. No cloud resources have been provisioned.
 
+[Path to a private pilot](docs/PRIVATE_PILOT.md) · [Scheduled delivery runbook](docs/OPERATIONS.md#check-a-scheduled-delivery) · [Rehearsal evidence](docs/evidence/ROP-039A_2026-12-29.md)
+
 ```text
 Synthetic JSONL → staged validation → immutable source release
   → known-at-cutoff revisions → monthly label deadlines + advisory input comparisons
@@ -179,6 +181,31 @@ feed. `checked_rows` counts eligible subscriber × cutoff pairs. The receipt inc
 activity windows. It does not authenticate the sender or detect events never exported.
 If verification fails, [inspect the differences](docs/OPERATIONS.md#investigate-a-source-mismatch).
 Never generate a replacement receipt from the damaged copy.
+
+**Was the batch on time?** A receipt cannot answer this. Supply an independently agreed
+schedule and the recipient's control file. The following example uses **simulated** dates
+for the release above. It records on-time receipt at the deadline, including a quiet
+cancellation feed. Never derive feed watermarks from the received rows.
+
+```bash
+python - "$release" > "$demo/controls.json" <<'PY'
+import json, sys
+print(json.dumps({
+    "schema_version": "synthetic-feed-status-v1", "source_release_id": sys.argv[1],
+    "received_on": "2026-11-04", "observed_on": "2026-11-04",
+    "through": {"subscription": "2026-11-03", "activity": "2026-11-03",
+                "payment_failed": "2026-11-03", "renewal": "2026-11-03",
+                "cancellation": "2026-11-03"}}))
+PY
+retentionops check-freshness --root "$demo" --source-id demo-feed \
+  --expected-through 2026-11-03 --due-on 2026-11-04 --observed-on 2026-11-04 \
+  --source-release "$release" --feed-status "$demo/controls.json"
+```
+
+This prints `covered` (exit 0). If nothing arrived, use `--no-delivery` **instead of** the
+last two flags. At the close of the deadline it prints `overdue` (exit 4), even on an empty
+machine. See [exit codes and operator actions](docs/OPERATIONS.md#check-a-scheduled-delivery).
+The check does not train, change the active release or grant permission to replay.
 
 To inspect the inputs **without training**, run:
 

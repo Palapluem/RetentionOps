@@ -126,6 +126,58 @@ feed, not an exhaustive cause. A stale checksum, incompatible scope or impossibl
 cannot justify attributing the failure to a feed. The optional run-bound diagnostic never
 changes the active evidence. See the [operator steps](OPERATIONS.md#investigate-a-source-mismatch).
 
+## Scheduled delivery (`source-freshness-v1`)
+
+`check-freshness` answers one question for one expected source at the close of a named day.
+It never chooses a release, reads a wall clock, polls a service or uses a model freeze. The
+operator supplies a non-sensitive synthetic `--source-id`, `--expected-through` coverage
+target, inclusive `--due-on` deadline and `--observed-on` day. All are `YYYY-MM-DD` dates
+on one agreed calendar. The target cannot be after the deadline or observation. Gaps use
+calendar days, including weekends. [Terms](../GLOSSARY.md) · [report schema](../contracts/source_freshness.schema.json).
+
+Choose exactly one observation:
+
+- `--no-delivery`: an explicit statement that nothing arrived for the schedule. `delivery`
+  is null. No directory is required. A nonexistent or invalid release is **not** evidence
+  that a delivery was missed.
+- `--source-release ID --feed-status PATH`: verify the immutable synthetic intake, including
+  byte hash, revision history, manifest, expected source and quality counts. No eligibility,
+  labels, receipt or training cohorts are required. Interleaved rows can use a private
+  temporary file. Discard partial observations before regrouping.
+
+The [control file](../contracts/feed_status.schema.json) is a regular, non-symlink, unique-key
+UTF-8 JSON object of at most 4,096 bytes. Require `schema_version: synthetic-feed-status-v1`,
+exact `source_release_id`, `received_on`, matching `observed_on` and a `through` object.
+Both the declared export watermark and every reported feed watermark must be on or before
+receipt. Receipt must be on or before observation. A feed can be ahead of or behind the export
+claim. These are independent observations, not reasons to replace the export watermark.
+
+`through` requires all five feed names. A date means upstream coverage through that day;
+explicit null means unreported. Missing names, extras, repeated or escaped duplicate keys,
+unknown schemas, times and numeric epochs are invalid. Controls are supplied assertions for
+a synthetic rehearsal. They are not authenticated heartbeats. No event timestamp, number
+of rows, job status or receipt match substitutes for the control.
+
+For a selected release, return `received_late_days = max(0, received_on − due_on)` and
+`export_gap_days = max(0, expected_through − complete_through)`. Report `feeds` in receipt
+order. Count all revisions, including superseded versions and tombstones. `last_occurred_at`
+and `last_available_at` are independent maxima over those revisions, both null for zero rows.
+They provide context only. `gap_days = max(0, expected_through − through)` yields `covered`
+at zero and `behind` otherwise. An unreported feed has null gap and state `unreported`.
+
+| Condition at close of observation day | `state` | Exit |
+|---|---|---|
+| Export and all five controls cover the target; received by the deadline | `covered` | 0 |
+| Same coverage, but received after the deadline | `late` | 4 |
+| No delivery, export shortfall, behind or unreported feed, before deadline | `pending` | 3 |
+| Same unresolved cases, on or after deadline | `overdue` | 4 |
+
+Invalid evidence or contradictory dates exit 1. Invalid CLI use exits 2. Neither returns a
+report. `overdue` takes precedence over a late arrival with incomplete coverage; the arrival
+lag stays visible. Observing an on-time delivery later does not make it late. Results contain
+no event rows, subscriber IDs, paths or labels. No report becomes a feature, approval, job,
+publication field or API response. [Investigation](OPERATIONS.md#check-a-scheduled-delivery).
+
 ## Input monitoring (`event-input-drift-v1`)
 
 `inspect-inputs --source-release ID [--source-receipt PATH]` verifies an immutable event
