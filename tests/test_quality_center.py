@@ -417,7 +417,7 @@ def test_missing_alert_evidence_cannot_be_silently_reissued(tmp_path, command, d
     command("--no-delivery", observed=LATER, code=1)
 
 
-@pytest.mark.parametrize("damage", ["missing", "reattributed"])
+@pytest.mark.parametrize("damage", [None, "missing", "reattributed"])
 def test_alert_history_survives_a_gap_in_the_finding(tmp_path, command, damage):
     # Day 1: coverage unknown. Day 2: covered. Day 3: unknown again for this intake.
     def observe(day, *, unknown, code):
@@ -428,6 +428,16 @@ def test_alert_history_survives_a_gap_in_the_finding(tmp_path, command, damage):
     first = observe(DUE, unknown=True, code=4)
     second = observe(LATER, unknown=False, code=5)
     assert first["new_alerts"] == 2 and second["new_alerts"] == 0
+    if not damage:
+        # Even after the original finding falls outside the ten visible entries.
+        for n in range(10):
+            command("--no-delivery", source=f"another-{n}", code=4)
+        later = observe("2026-11-06", unknown=True, code=4)
+        assert later["new_alerts"] == 0
+        assert later["review"]["findings"] == first["review"]["findings"]
+        status = TestClient(create_app(tmp_path)).get(STATUS).json()
+        assert status["quality_reviews"][0] == later["review"]
+        return
     log = tmp_path / "artifacts/quality.sqlite"
     with sqlite3.connect(log) as db:
         if damage == "missing":
@@ -563,6 +573,82 @@ def test_untrusted_observation_is_not_an_empty_log_or_a_score_failure(tmp_path, 
     assert client.get(STATUS, params={"quality_run": review["run_id"]}).status_code == 409
     assert client.get(STATUS).json()["publication_state"] == "empty"
     command(*delivery(tmp_path, rows()), code=1)
+
+
+def test_producer_correction_needs_its_own_receipt_and_survives_model_restore(publication, command):
+    from retentionops.pipeline import run_event_source_pipeline
+    from retentionops.recovery import restore_release
+    from retentionops.source_delivery import SourceDeliveryMismatch
+
+    root, prior = publication
+    client = TestClient(create_app(root))
+    queue = "/api/v1/workspace?top_pct=10&model_version=" + prior["model_version"]
+    before = client.get(queue).json()["risk"]
+    source = root / "original"
+    events.generate_events(source, customers=150)
+    original = [json.loads(line) for line in source.read_text().splitlines()]
+    plan = next(r for r in original if r["kind"] == "subscription")
+    original.append(dict(plan, revision=2, monthly_fee=500, available_at="2026-11-01"))
+    args = delivery(root, original, through={"renewal": None})
+    first = command(*args, code=4)["review"]
+    assert first["findings"] == ["renewal_unreported", "high_fee_plans"]
+    assert first["quarantine_ref"] == args[1]
+    old_proof = args[5].rename(root / "first-proof")
+
+    # A genuine producer revision, not a receipt minted from a damaged transfer.
+    revised = [*original, dict(plan, revision=3, available_at=TARGET)]
+    updated = delivery(root, revised)
+    assert updated[1] != args[1]
+    with pytest.raises(SourceDeliveryMismatch):
+        run_event_source_pipeline(root, updated[1], source_receipt=old_proof)
+    second = command(*updated)["review"]
+    assert second["action"] == "checks_met" and second["quarantine_ref"] is None
+    assert second["checks"]["receipt_sha256"] != first["checks"]["receipt_sha256"]
+    assert client.get(queue).json()["risk"] == before
+    assert client.get(STATUS, params={"quality_run": first["run_id"]}).status_code == 409
+
+    new = run_event_source_pipeline(root, updated[1], source_receipt=updated[5])
+    assert new["source"]["source_delivery"]["receipt_sha256"] == second["checks"]["receipt_sha256"]
+    assert client.get(queue).status_code == 409
+    restore_release(root, prior["model_version"], new["model_version"])
+    assert client.get(queue).json()["risk"] == before
+    status = client.get(STATUS, params={"quality_run": second["run_id"]}).json()
+    assert status["quality_reviews"] == [second, first]
+    assert status["active_release"]["model_version"] == prior["model_version"]
+
+
+def test_delivery_review_does_not_change_the_optional_insight_request(
+    publication, command, monkeypatch
+):
+    from retentionops import local_ai
+
+    root, _ = publication
+    client = TestClient(create_app(root))
+    requests = []
+
+    def capture(**kwargs):
+        requests.append(kwargs)
+        return {
+            "observation_ids": ["publication_reconciled"],
+            "next_step": "review_cohort_denominators",
+        }
+
+    def request_insight():
+        monkeypatch.setattr(local_ai, "_LAST_INFERENCE_AT", 0.0)
+        response = client.post(
+            "/api/v1/insights", headers={"X-RetentionOps-Local-Insight": "generate"}
+        )
+        assert response.json()["status"] == "ready"
+
+    monkeypatch.setattr(local_ai, "_request_model", capture)
+    request_insight()
+    held = command(*delivery(root, rows(), through={"renewal": None}), code=4)["review"]
+    assert client.get(STATUS).json()["quality_reviews"] == [held]
+    assert len(requests) == 1
+    request_insight()
+    assert len(requests) == 2 and requests[0] == requests[1]
+    assert held["run_id"] not in json.dumps(requests)
+    assert held["quarantine_ref"] not in json.dumps(requests)
 
 
 def test_held_review_and_broken_log_never_replace_publication_or_change_summary(
