@@ -41,6 +41,9 @@ causal campaign effect nor measured retention ROI.
 The System dashboard reports the local operating boundary explicitly: generated source and
 simulated labels, SQLite serving, cloud not connected and authentication not configured.
 Real source rights, eligibility and ground-truth semantics remain release requirements.
+The [source review](SOURCE_READINESS.md) and [renewal worksheet](RENEWAL_REVIEW.md) ask
+for decisions before access. The current expiry-day scores do not answer a forecast made
+one week earlier.
 
 ## Exclusions
 

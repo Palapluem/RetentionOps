@@ -1,8 +1,27 @@
 {
-  "version": 2,
+  "version": 3,
   "accepted_by_local_demo": "Project-generated SYNTHETIC snapshots and synthetic subscription events only",
   "public_demo_mode": "SYNTHETIC",
   "external_data_accessed": false,
+  "external_review": {
+    "access": "BLOCKED",
+    "purposes": {
+      "local_analysis": "NOT_ESTABLISHED",
+      "cloud_transfer": "NOT_ESTABLISHED",
+      "training": "NOT_ESTABLISHED",
+      "derived_artifacts": "NOT_ESTABLISHED",
+      "aggregate_presentation": "NOT_ESTABLISHED",
+      "shadow_scoring": "NOT_ESTABLISHED"
+    },
+    "owner_checks": {
+      "source_contract": "PENDING",
+      "retention_and_deletion": "PENDING",
+      "key_separation": "PENDING",
+      "availability_and_coverage": "PENDING",
+      "eligibility_and_renewal": "PENDING",
+      "hand_checked_examples": "PENDING"
+    }
+  },
   "kkbox": {
     "status": "BLOCKED_PENDING_RIGHTS_REVIEW",
     "official_rules": "https://www.kaggle.com/competitions/kkbox-churn-prediction-challenge/rules",

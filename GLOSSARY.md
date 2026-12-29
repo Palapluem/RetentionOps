@@ -1,8 +1,23 @@
-# RetentionOps delivery monitoring
+# RetentionOps delivery and renewal review
 
 A batch can arrive on time and match its export while an upstream feed is still incomplete.
+A missing renewal in such a batch does not establish churn.
 
 ## Language
+
+### Renewal review
+
+**Renewal opportunity**: One expiring entitlement for which a subscriber could renew. A payment for a different term does not settle this opportunity.
+
+**Prediction cutoff**: The instant that fixes who is at risk and what can be known about them for a prediction. It need not coincide with expiry.
+
+**Grace end**: The last instant when a settlement can qualify for a **renewal opportunity** under the agreed business rule.
+
+**Evaluation freeze**: The last instant of knowledge used to adjudicate outcomes for a particular evaluation. It does not move the **prediction cutoff**.
+
+**Label availability**: When the evidence required for a particular outcome version was available, including the **grace end**, confirmation of coverage and relevant corrections.
+
+### Delivery monitoring
 
 **Coverage target**: The last calendar day a scheduled delivery must cover, set independently of what arrives.
 

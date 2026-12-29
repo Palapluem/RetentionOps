@@ -48,7 +48,12 @@ not prove the combined stack. Keep review diffs focused and retest after each ba
 
 ## External readiness and schedule
 
-Use the [private pilot work order](PRIVATE_PILOT.md) for the next decisions. [Establish permitted source use, eligibility and renewal ground truth](https://github.com/Palapluem/RetentionOps/issues/72) (ROP-040) can proceed as a human decision in parallel. No records are requested. The November dates below are historical planning targets, not evidence of delivery.
+Use the [private pilot work order](PRIVATE_PILOT.md) for the next decisions.
+[Establish permitted source use, eligibility and renewal ground truth](https://github.com/Palapluem/RetentionOps/issues/72)
+(ROP-040) has a [source review procedure](SOURCE_READINESS.md), [blind worksheet](RENEWAL_REVIEW.md)
+and [synthetic calendar check](evidence/ROP-040_2026-12-29.md). Keep it open for the data
+and business owners. No records are requested. The November dates below are historical
+planning targets, not evidence of delivery.
 
 The owner has not created a GCP account. The resource plan and Thai onboarding guide are
 available, while account/project/region/budget and cost/IAM approvals remain open. Source

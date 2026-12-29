@@ -14,6 +14,12 @@ to the same cross-cohort label embargo; a label is available no earlier than cut
 | Validation | 2026-08-31 | 2026-09-30 | 2026-09-30 | Select by average precision |
 | Test | 2026-09-30 | 2026-10-30 | Evaluation freeze | Evaluate the frozen selection and references once |
 
+The [proposed business exercise](RENEWAL_REVIEW.md) moves prediction seven days before
+expiry. With grace unchanged, maturity would then be **37 days from prediction**. Even
+without late corrections the first three cohorts would miss the next prediction deadlines
+by [6, 6 and 7 days](evidence/ROP-040_2026-12-29.md#calendar-check). Do not reuse this
+split for that proposal. The simulation and training protocol here are unchanged.
+
 Labels must be available by the **next monthly cutoff**, including within train. The freeze
 (default 2026-11-03) is also an upper bound for every row. A June correction learned on
 1 August is too late even if the latest label in the combined training partition is unchanged.
@@ -80,7 +86,8 @@ record for this bounded workflow; MLflow is not part of this slice.
 These metrics are synthetic smoke measurements. They do not establish prospective quality,
 production calibration, KKBox performance or campaign uplift. Cloud batch scoring, BigQuery
 MERGE, Cloud Run jobs, remote artifact registry, calibration tuning and real-data promotion
-remain gated by source rights and cloud readiness in issue #2. See [model card](MODEL_CARD.md)
+remain gated by [source rights and business review](SOURCE_READINESS.md) and separate
+[cloud approval](https://github.com/Palapluem/RetentionOps/issues/2). See [model card](MODEL_CARD.md)
 and the [paired candidate evaluation](evidence/ROP-030_2026-12-26.md). Historical v2
 [LightGBM results](evidence/ML_LIGHTGBM_2026-11-04.md) describe the prior trainer. V1 and
 v2 retain their original verification rules. Restoring a verified release reads its

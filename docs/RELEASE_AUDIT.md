@@ -3,6 +3,11 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 29, ROP-040: the [synthetic renewal exercise](evidence/ROP-040_2026-12-29.md)
+exposes a timing conflict, not a new target. [Owner decisions](SOURCE_READINESS.md) on
+source, uses, retention, eligibility and hand-checked outcomes remain outstanding. No
+external data or shadow study is approved. No release gate changes.
+
 December 29, ROP-039B: [operator review and recovery](evidence/ROP-039B_2026-12-29.md)
 exercises seven local dispositions. The alert keys are local records, not delivered alerts.
 No private-target sign-off, admission automation or source authorization follows.

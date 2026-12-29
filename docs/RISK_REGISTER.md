@@ -2,7 +2,9 @@
 
 | Risk | Current evidence/status | Mitigation / next action |
 |---|---|---|
-| KKBox access/cloud-use rights unknown | Blocked; official rule text not readable in unauthenticated inspection | Manual authenticated terms review; synthetic-only in the meantime |
+| KKBox and other external use rights unknown | Blocked. No authenticated rights decision for this project. | [Review each purpose](SOURCE_READINESS.md) and require key separation, retention deadlines and verified deletion, including restored copies. No records before human sign-off. |
+| Forecasting earlier while keeping expiry-based grace | With a seven-day lead, [three deadlines precede maturity](evidence/ROP-040_2026-12-29.md#calendar-check). | Keep the simulator unchanged. Require a new schedule and preregistered splits before evaluating another question. |
+| Treating uncertain payments as churn | A flat flag cannot prove coverage or resolve a reversal. Excluding unresolved cases can bias the observed rate. | Hand-check the [examples](RENEWAL_REVIEW.md), report eligible and resolved counts separately, and stop claims if evidence is unreliable. |
 | Cloud account/project/budget/IAM unknown | No GCP account; gcloud/bq absent. Optional adapter has fake-client tests only | Complete issue #2, review resource/budget/cleanup plan and approve before any real GCP execution |
 | Feature/label leakage | Event-derived windows, late corrections and per-month embargo tests cover simulated histories only | Require reliable availability, business label examples and a prospective scoring boundary before a real shadow study. |
 | Treating a recorded check as clearance | The [quality log](evidence/ROP-039B_2026-12-29.md) is local, append-only through the CLI and limited to ten entries in System. Its digest is not authentication. | Require controlled retention, authenticated evidence, external detection of missing checks and human resolution before pilot admission. A missing log cannot be distinguished from no prior checks. |

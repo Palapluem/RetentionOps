@@ -2,6 +2,7 @@
 
 | Boundary | Evidence required |
 |---|---|
+| Source rights and renewal review | [Synthetic exercise](evidence/ROP-040_2026-12-29.md): separate unestablished purposes, 36 examples, revision visibility, control timing and the earlier forecast calendar. Human approval cannot be inferred from a test. |
 | Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
 | Scheduled delivery | Independent day controls, explicit absence, late receipt, zero vs unknown, interleaved corrections, scoped evidence, invalid inputs, prior publication unchanged. [ROP-039A](evidence/ROP-039A_2026-12-29.md) |
 | Operator review | `tests/test_quality_center.py`, `apps/web/tests/quality-center.spec.ts` and `python scripts/rehearse_quality.py`: exact thresholds, conflicting histories, alert rollback, pinned reviews, corrected transfer and score restore. [ROP-039B](evidence/ROP-039B_2026-12-29.md) |
@@ -44,6 +45,14 @@ git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/input-dr
 # With a built web app and the Python environment active:
 npm --prefix apps/web run test:e2e -- tests/input-drift.spec.ts tests/input-revisions.spec.ts
 ```
+
+For the [owner worksheet](RENEWAL_REVIEW.md), compare answers only **after** independent
+review. Run `python -I -S scripts/rehearse_renewals.py` for the fixed answer key and dates.
+The exercise takes no arguments and does not load any dataset or policy file. In the
+project venv, run `python -m pytest -q tests/test_renewal_review.py tests/test_source_contract.py`
+to check the public boundary, all worksheet IDs and printed answers, and the overlap
+with the existing event simulator. A change to the proposed rules needs new examples,
+a reviewed key and a fresh business decision, not just an updated expected test value.
 
 Run `python -m pytest -q tests/test_freshness.py` and `python scripts/rehearse_freshness.py`.
 The second command creates an earlier synthetic publication **in its own disposable root**,
