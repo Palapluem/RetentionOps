@@ -21,7 +21,8 @@ service levels, approvals or changes to the [release checklist](RELEASE_AUDIT.md
 | 5. Private rehearsal: operator + analyst | On the approved target, run the access, retry, performance, rollback and cleanup drills below. Record redacted evidence against the exact image and policy. | No pilot users. Stop writers and preserve the last verified version. |
 | 6. Shadow study: data, ML and business owners | Only after gates 1–5 and purpose-specific approval: prospective scoring in isolation, delayed evaluation and a signed review against the preregistered baseline. | No real scores, targeting, campaign ROI or production claim. |
 
-The next engineering slice is gate 2. Gates 1, 3 and the planning part of 4 can proceed in
+The local exercises for gate 2 are ready for review. Neither the owner decisions nor
+the private-target tests are complete. Gates 1, 3 and environment planning can proceed in
 parallel. Each subsequent implementation needs its own scoped issue, tests, evidence and PR.
 
 ## ROP-039: data quality and operator decisions
@@ -34,16 +35,26 @@ using them for admission, the feed owner must provide an independent control for
 a recipient arrival log, a common business timezone and evidence of who issued each record.
 Include quiet days. A missed monitor run must be detectable outside the monitor itself.
 
-**B. What should an operator do?** Proposed actions for the next ticket, not current CLI
-side effects. Decide the policy version and owner before connecting it to publication.
+**B. What should an operator do?** The [local rehearsal](evidence/ROP-039B_2026-12-29.md)
+implements these responses as `quality-review-v1` in an explicit writer, `record-quality`.
+The [operator runbook](OPERATIONS.md#record-a-quality-review) defines actions and exit
+codes. The data engineer and feed owner must approve any pilot admission rule. There is
+no automatic enforcement, alert transport, operator identity or override.
 
 | Finding | Proposed response for the candidate | Required test |
 |---|---|---|
-| No batch before deadline; observation absent | Wait until deadline; show an unobserved check separately | Never carry yesterday's result forward as fresh. |
+| Confirmed absence before deadline | Wait until deadline. If nobody checked, report unknown instead and investigate the missing check. | Never carry yesterday's result forward as fresh. |
 | Missing, behind or unreported at deadline; late but covered | Hold for feed-owner review. Distinguish late recovery from on-time receipt. | One notification per source, target, policy and finding; retry must not duplicate it. |
 | Invalid revision, wrong receipt, label deadline or integrity failure | Reject the offending input or publication under its existing contract. Preserve the valid prior version. | Same-size substitution, one-day-late correction, failed diagnostic write and restore. Corrupt active scores must remain unavailable. |
 | Similar business records or unusual but legal values | Investigate without dropping, capping or relabeling rows | Duplicate revision key fails. Distinct payments on one day still count; repeated activity on one day counts once. Test an extreme valid fee separately from an invalid fee. |
 | Drift or changed counts after cutoff | Review with the published denominators and original windows | Equal totals with opposing changes; no automatic rescoring, retraining or selection. |
+
+**Proposed pilot admission rule:** require the exact scheduled release and freeze, independent
+arrival and coverage evidence, full producer proof, temporal eligibility and human sign-off.
+Stop on missing or unverifiable evidence. A rejection needs a corrected intake and a new
+review. Waits and holds require follow-up, not a trainer retry. An advisory requires a
+recorded owner disposition. Even `checks_met` is only evidence for that sign-off. A replay
+must independently repeat its checks. The local CLI does not grant or enforce admission.
 
 For suspected duplicates, compare distinct logical events after revision resolution using a
 feed-owner-approved business key. Without one, report ambiguity. For outliers, agree on units,
@@ -55,10 +66,11 @@ resolution history in restricted storage. No raw rows in alerts. If intake never
 release, retain a safe attempt reference, not a fabricated release. A corrected export gets
 its own identity and original pre-transfer receipt. Require the whole check sequence again.
 
-The Data Quality Center should show **expected delivery**, **attempts** and **active release**
-separately. Pin the first to source, target, observation and policy; attempts to run ID;
-published evidence to model version. Test empty, unknown, zero, conflicting and stale (409)
-states, keyboard-only navigation, 320 px and desktop, axe, and zero new AI or external calls.
+The [local Data Quality Center](ANALYST_UX.md#data-quality-center) separates **expected
+delivery**, **attempts** and **active release**. Recheck these boundaries on the target:
+source, target, observation and policy; attempt run ID; published model version. Test empty,
+unknown, zero, conflicting and stale (409) states, keyboard access, 320 px and desktop,
+axe, and zero new AI or external calls.
 A failed candidate must not replace the active queue. An invalid active release must not
 serve old scores under a new label.
 

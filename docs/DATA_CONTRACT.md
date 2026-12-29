@@ -60,6 +60,11 @@ compares it with an independent target or records explicit absence. Neither is a
 training or evidence of real-world data rights. See [scope and date rules](EVENT_CONTRACT.md#scheduled-delivery-source-freshness-v1)
 and the [private pilot decisions](PRIVATE_PILOT.md).
 
+The optional [operator review](EVENT_CONTRACT.md#operator-review-quality-review-v1) stores
+aggregate evidence in `artifacts/quality.sqlite`. It contains no raw rows, subscriber keys,
+labels, receipt contents or file paths. Quarantine is a reference to a selected event release,
+not a second copy. No observation changes the feature or score schema.
+
 ## Lineage and storage
 
 [Source policy v2](../contracts/source_policy.json) distinguishes the snapshot manifest

@@ -118,6 +118,21 @@ When all four months show zero changes, expand **Compare totals**. Older event r
 state that no comparison exists. Snapshot runs omit the panel. Inconsistent evidence shows
 an alert instead of the table. [How to investigate](OPERATIONS.md#investigate-changes-after-cutoff).
 
+## Data Quality Center
+
+When the newest check needs attention, **System** shows **Review this delivery**.
+The link checks `quality_run` against the latest observation on read. If another check arrived or the log cannot be verified, reopen System instead
+of applying the old warning to the next delivery. **Published model evidence** checks the
+active `model_version` separately. A failed intake has a pipeline run ID of its own.
+
+Select a [recorded observation](evidence/rop-039b-hold.png) to compare expected coverage,
+deadline, receipt and observation dates. Entries are in recording order, not a schedule
+or a list of all unresolved cases. No observation means unknown. An explicit absence is
+not a count of zero events. A [timely transfer can fail](evidence/rop-039b-reject.png).
+Use **Observation references** for the exact source release, policy and run. On a
+[small screen](evidence/rop-039b-mobile.png), Tab moves from the selector to the feed
+table and disclosure. Changes use the existing response. No check runs from the browser.
+
 ## Evidence and exceptions
 
 System uses its own read so it can show a failed first attempt without any active model.
