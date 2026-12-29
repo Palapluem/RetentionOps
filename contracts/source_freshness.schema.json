@@ -1,0 +1,211 @@
+{
+  "$defs": {
+    "DeliveryCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "source_release_id": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+          "title": "Source Release Id",
+          "type": "string"
+        },
+        "received_on": {
+          "format": "date",
+          "title": "Received On",
+          "type": "string"
+        },
+        "received_late_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Received Late Days",
+          "type": "integer"
+        },
+        "complete_through": {
+          "format": "date",
+          "title": "Complete Through",
+          "type": "string"
+        },
+        "export_gap_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Export Gap Days",
+          "type": "integer"
+        },
+        "feeds": {
+          "items": {
+            "$ref": "#/$defs/FeedCheck"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "title": "Feeds",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_release_id",
+        "received_on",
+        "received_late_days",
+        "complete_through",
+        "export_gap_days",
+        "feeds"
+      ],
+      "title": "DeliveryCheck",
+      "type": "object"
+    },
+    "FeedCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "feed": {
+          "enum": [
+            "subscription",
+            "activity",
+            "payment_failed",
+            "renewal",
+            "cancellation"
+          ],
+          "title": "Feed",
+          "type": "string"
+        },
+        "revisions": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Revisions",
+          "type": "integer"
+        },
+        "last_occurred_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Occurred At"
+        },
+        "last_available_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Available At"
+        },
+        "through": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Through"
+        },
+        "gap_days": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gap Days"
+        },
+        "state": {
+          "enum": [
+            "covered",
+            "behind",
+            "unreported"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feed",
+        "revisions",
+        "last_occurred_at",
+        "last_available_at",
+        "through",
+        "gap_days",
+        "state"
+      ],
+      "title": "FeedCheck",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "source-freshness-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_type": {
+      "const": "SYNTHETIC",
+      "title": "Source Type",
+      "type": "string"
+    },
+    "source_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "expected_through": {
+      "format": "date",
+      "title": "Expected Through",
+      "type": "string"
+    },
+    "due_on": {
+      "format": "date",
+      "title": "Due On",
+      "type": "string"
+    },
+    "observed_on": {
+      "format": "date",
+      "title": "Observed On",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "covered",
+        "pending",
+        "overdue",
+        "late"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "delivery": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DeliveryCheck"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "source_type",
+    "source_id",
+    "expected_through",
+    "due_on",
+    "observed_on",
+    "state",
+    "delivery"
+  ],
+  "title": "FreshnessReport",
+  "type": "object"
+}

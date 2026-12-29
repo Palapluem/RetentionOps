@@ -7,6 +7,7 @@ from retentionops.api import create_app
 from retentionops.data import Snapshot
 from retentionops.drift import InputInspection, policy
 from retentionops.events import Event
+from retentionops.freshness import FeedStatus, FreshnessReport
 
 # TypeScript expresses shape, not runtime bounds or formats. Anything else must be
 # deliberately supported before it can appear beside a recognized shape.
@@ -80,6 +81,8 @@ def main():
         ("synthetic_snapshot.schema.json", Snapshot.model_json_schema()),
         ("subscription_event.schema.json", Event.model_json_schema()),
         ("input_inspection.schema.json", InputInspection.model_json_schema()),
+        ("feed_status.schema.json", FeedStatus.model_json_schema()),
+        ("source_freshness.schema.json", FreshnessReport.model_json_schema()),
     ):
         (contracts / name).write_text(json.dumps(schema, indent=2) + "\n")
     target = contracts.parent / "apps/web/lib/schema.d.ts"

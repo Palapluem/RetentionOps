@@ -1,0 +1,113 @@
+{
+  "$defs": {
+    "FeedWatermarks": {
+      "additionalProperties": false,
+      "properties": {
+        "subscription": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Subscription"
+        },
+        "activity": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Activity"
+        },
+        "payment_failed": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Payment Failed"
+        },
+        "renewal": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Renewal"
+        },
+        "cancellation": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cancellation"
+        }
+      },
+      "required": [
+        "subscription",
+        "activity",
+        "payment_failed",
+        "renewal",
+        "cancellation"
+      ],
+      "title": "FeedWatermarks",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "synthetic-feed-status-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source_release_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+      "title": "Source Release Id",
+      "type": "string"
+    },
+    "received_on": {
+      "format": "date",
+      "title": "Received On",
+      "type": "string"
+    },
+    "observed_on": {
+      "format": "date",
+      "title": "Observed On",
+      "type": "string"
+    },
+    "through": {
+      "$ref": "#/$defs/FeedWatermarks"
+    }
+  },
+  "required": [
+    "schema_version",
+    "source_release_id",
+    "received_on",
+    "observed_on",
+    "through"
+  ],
+  "title": "FeedStatus",
+  "type": "object"
+}

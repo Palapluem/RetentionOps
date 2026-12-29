@@ -20,7 +20,7 @@ from datetime import date, timedelta
 from itertools import groupby, pairwise
 from operator import attrgetter
 from pathlib import Path
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple, Protocol
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -170,13 +170,21 @@ class _InterleavedCustomers(Exception):
     """A customer appears in more than one block; regroup before deriving anything."""
 
 
+class HistoryObserver(Protocol):
+    """Observe validated subscriber histories. Interleaving restarts the entire scan."""
+
+    def add(self, customer: str, history: list[Event]) -> None: ...
+
+    def clear(self) -> None: ...
+
+
 def _scan_histories(
     events: Iterable[Event],
     complete_through: date,
     freeze: date | None = None,
     cutoffs: tuple[date, ...] = CUTOFFS,
     profiles: list[activity.Activity] | None = None,
-    export: ExportScan | None = None,
+    observer: HistoryObserver | None = None,
     revisions: RevisionScan | None = None,
 ) -> tuple[list[Snapshot], dict]:
     if freeze is not None:
@@ -206,8 +214,8 @@ def _scan_histories(
             if not logical_ids.isdisjoint(ids):
                 raise ValueError("Logical event identity changed across customers")
             logical_ids.update(ids)
-            if export is not None:
-                export.add(customer, history)
+            if observer is not None:
+                observer.add(customer, history)
             if freeze is not None:
                 records.extend(
                     _customer_features(customer, history, freeze, cutoffs, profiles, revisions)
@@ -237,7 +245,7 @@ def _scan_file(
     complete_through: date,
     freeze: date | None = None,
     profiles: list[activity.Activity] | None = None,
-    export: ExportScan | None = None,
+    observer: HistoryObserver | None = None,
     revisions: RevisionScan | None = None,
 ) -> tuple[list[Snapshot], dict, str]:
     """Scan source rows once when grouped. Derive snapshots only when a freeze is given."""
@@ -249,15 +257,15 @@ def _scan_file(
                 complete_through,
                 freeze,
                 profiles=profiles,
-                export=export,
+                observer=observer,
                 revisions=revisions,
             )
     except _InterleavedCustomers:
         # Discard partial observations before regrouping.
         if profiles is not None:
             profiles.clear()
-        if export is not None:
-            export.clear()
+        if observer is not None:
+            observer.clear()
         if revisions is not None:
             revisions.clear()
     else:
@@ -266,7 +274,12 @@ def _scan_file(
     digest = hashlib.sha256()
     with closing(_regrouped_events(path, digest)) as ordered:
         records, quality = _scan_histories(
-            ordered, complete_through, freeze, profiles=profiles, export=export, revisions=revisions
+            ordered,
+            complete_through,
+            freeze,
+            profiles=profiles,
+            observer=observer,
+            revisions=revisions,
         )
     return records, quality, digest.hexdigest()
 
@@ -306,7 +319,7 @@ def _publish_immutable_release(
     staged_release.rename(release)
 
 
-_SOURCE_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+SOURCE_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _RELEASE_ID = re.compile(r"^(?P<source>[a-z][a-z0-9-]{0,39})-(?P<identity>[0-9a-f]{64})$")
 
 
@@ -335,7 +348,7 @@ def ingest_event_source(
     source_path: Path, root: Path, source_id: str, complete_through: date
 ) -> dict:
     """Validate and atomically publish a content-addressed synthetic event release."""
-    if not _SOURCE_ID.fullmatch(source_id):
+    if not SOURCE_ID.fullmatch(source_id):
         raise ValueError(
             "source-id must start with a lowercase letter and contain only a-z, 0-9, or hyphen"
         )
@@ -399,6 +412,14 @@ def _verify_scan(manifest: dict, quality: dict, checksum: str) -> None:
     expected_manifest = _event_manifest(manifest["identity"], quality)
     if canonical_hash(expected_manifest) != canonical_hash(manifest):
         raise ValueError("Event source release manifest does not match its content and quality")
+
+
+def observe_event_source(root: Path, source_release_id: str, observer: HistoryObserver) -> dict:
+    """Verify an entire intake without requiring a label freeze or deriving features."""
+    source, manifest, complete_through = _release_input(root, source_release_id)
+    _, quality, checksum = _scan_file(source, complete_through, observer=observer)
+    _verify_scan(manifest, quality, checksum)
+    return manifest
 
 
 def load_event_source(root: Path, source_release_id: str) -> tuple[list[Event], dict]:
@@ -692,7 +713,7 @@ def producer_receipt(
     by_cutoff: bool = False,
     full_source: bool = False,
 ) -> dict:
-    if not _SOURCE_ID.fullmatch(source_id) or not path.is_file():
+    if not SOURCE_ID.fullmatch(source_id) or not path.is_file():
         raise ValueError("Expected a valid source ID and producer event file")
     profiles = []
     export = ExportScan() if full_source else None
