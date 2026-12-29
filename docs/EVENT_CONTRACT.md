@@ -175,8 +175,47 @@ at zero and `behind` otherwise. An unreported feed has null gap and state `unrep
 Invalid evidence or contradictory dates exit 1. Invalid CLI use exits 2. Neither returns a
 report. `overdue` takes precedence over a late arrival with incomplete coverage; the arrival
 lag stays visible. Observing an on-time delivery later does not make it late. Results contain
-no event rows, subscriber IDs, paths or labels. No report becomes a feature, approval, job,
-publication field or API response. [Investigation](OPERATIONS.md#check-a-scheduled-delivery).
+no event rows, subscriber IDs, paths or labels. `check-freshness` writes only to stdout.
+[Investigation](OPERATIONS.md#check-a-scheduled-delivery).
+
+## Operator review (`quality-review-v1`)
+
+`record-quality` runs the same independent freshness check. It does not import a saved
+report. For a delivery, require the exact release, control, original full receipt and an
+explicit freeze no later than receipt. Repeat `inspect-inputs` on the verified release.
+The freeze is for historical evaluation. The coverage target is the knowledge date for the
+following **separate** synthetic screens. Neither changes the four feature cutoffs.
+
+Within each subscriber, select the highest available revision per logical ID by target,
+then exclude tombstones. Count the following over the visible export, not sliding windows:
+
+- `similar_plan_groups`: groups of two or more distinct subscriptions with identical
+  occurrence day, scheduled expiry, start, fee and auto-renew status. Count each group
+  once. This is a proxy, not an approved business key. A second plan already known for
+  the same cutoff still fails the existing eligibility check. A similar plan learned
+  later can instead warrant review without changing that cutoff.
+- `high_fee_plans`: plans with monthly fee ≥500 simulated units. Fees outside `(0,10000]`
+  fail intake. `high_payment_days`: subscriber-days with ≥5 distinct payment failures.
+  These fixed [predeclared screens](https://github.com/Palapluem/RetentionOps/issues/73#issuecomment-8177001379)
+  require only one qualifying group, plan or day. They fit no statistics and do not adjust
+  for seasonality. Do not port them to real data without owner-approved units and support.
+- `multiple_payment_days` and `repeated_activity_days`: days per subscriber with ≥2 events
+  of that kind. Neither count alone raises a duplicate alert. Keep all payments. Count the
+  date once in the activity feature. Never delete, cap or relabel an event.
+
+Repeated physical `(event_id, revision)` keys fail intake with `DuplicateRevisionError`.
+An intake failure has a pipeline attempt ID, not a new release. A successful preflight
+adds the full receipt digest, a limited-support flag (any month below 100), any volume
+or distribution review and any later count change. A rejected preflight leaves those
+four fields null. A declared absence has neither a batch nor checks. Malformed schedule
+or control evidence does not create an observation. See the [action table](OPERATIONS.md#record-a-quality-review).
+
+The [record schema](../contracts/recorded_quality.schema.json) separates the review from
+`new_alerts` for that invocation. The content-addressed observation run is `H({policy_version,
+freshness, checks})` using the canonical receipt encoding. It is not a pipeline run ID.
+The API rechecks the evidence and derives the action, ordered findings and quarantine
+reference. The browser checks the digest and the [generated rules](../apps/web/lib/quality-policy.json).
+These checks detect inconsistency, not a malicious writer or a missing log backup.
 
 ## Input monitoring (`event-input-drift-v1`)
 

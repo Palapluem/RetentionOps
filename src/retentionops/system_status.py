@@ -9,6 +9,8 @@ from typing import Literal
 from . import serving
 from .data import sha256_file
 from .integrity import MODEL_PATTERN
+from .quality import QualityReview
+from .quality_log import recent_reviews
 from .serving import Contract, ModelStatus, RunInfo
 from .storage import read_connection
 
@@ -36,6 +38,7 @@ class SystemStatus(Contract):
     score_cutoff: date | None
     active_release: ModelStatus | None
     quality_summary: serving.DataQualitySummary | None
+    quality_reviews: list[QualityReview] | None
     model_artifact_state: Literal["not_published", "verified", "missing", "mismatch", "unavailable"]
     source_truth: SourceTruth
     infrastructure: LocalInfrastructure
@@ -114,6 +117,7 @@ def inspect_system(root: Path) -> SystemStatus:
         score_cutoff=overview.score_cutoff if overview else None,
         active_release=active,
         quality_summary=quality_summary,
+        quality_reviews=recent_reviews(root),
         model_artifact_state=(
             model_artifact_state(root, active)
             if active

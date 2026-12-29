@@ -141,6 +141,61 @@ that failed. Repeat the receipt and temporal checks independently. Only a separa
 `run-events` can publish. This is an operator procedure, **not** a scheduled alert, automatic
 quarantine or a gate wired into the trainer. No change to `/ready` is expected.
 
+### Record a quality review
+
+Use [the staged example](../README.md#receive-and-replay-a-source-in-separate-stages) on
+one generated intake. Unlike `check-freshness`, `record-quality` is an explicit **writer**.
+For a confirmed absence, use only the agreed schedule and `--no-delivery` in that root:
+
+```bash
+code=0
+retentionops record-quality --root "$demo" --source-id second-feed \
+  --expected-through 2026-11-03 --due-on 2026-11-04 --observed-on 2026-11-04 \
+  --no-delivery || code=$?
+printf 'Quality exit: %s\n' "$code"
+```
+
+This records a hold, exit 4. Compare `review.action`, `review.findings` and `review.freshness.state`.
+The first applicable row wins. The proposed pilot policy belongs to the data engineer
+and feed owner. These are local operator instructions, not a change to `run-events`.
+
+| Severity / action | Exit | Trigger and response before a proposed pilot replay |
+|---|---:|---|
+| Hard failure `reject` | 6 | Full receipt rejected, label embargo or other invalid preflight. Check the exact input and freeze. Do not waive the failure. |
+| Blocking `hold` | 4 | Late arrival, or missing delivery, export gap, lagging or unreported feed at deadline. Confirm receipt and coverage with the owner. A later observation cannot make a late receipt on time. |
+| Pending `wait` | 3 | Coverage not established before the deadline. Observe again at close. No alert for `pending` itself. |
+| Advisory `investigate` | 5 | Possible business duplication, extreme valid value, limited support, input shift or count change. Examine the denominators and original events. Require an explicit human disposition, not edits or automatic retraining. |
+| Informational `checks_met` | 0 | No finding for this observation. Still require owner approval, training eligibility, release verification and all other gates. |
+| Unknown, no result | 1 or 2 | Invalid evidence or conflicting history, storage failure or command usage. Stop. Do not assume absence or a prior result. Check the exact schedule, receipt path and local log before retrying. |
+
+An intake rejection has no candidate. Preserve its failed `source-intake` run ID and
+error type. An invalid publication is a separate incident: `/ready` and score reads must
+fail closed. Do not use a successful observation as proof that scores are available.
+
+**Recovery.** In System, expand **Observation references**. A hold or rejection on a
+delivered batch records its immutable release ID as the quarantine reference. Do not move
+raw files or copy subscriber rows to logs or issues. Retransmit the original with the
+original proof if the transfer was damaged. For a producer correction, version the new
+export and issue its own receipt **before** transfer. Ingest, obtain independent controls,
+repeat all checks and retain the prior observation. An explicit replay must still pass
+`--source-receipt` and the same `--as-of`. [Restore a verified publication](#local-rollback--replay)
+if needed. Restoring scores never rewinds the delivery log.
+
+The policy fixes a deadline per source and target, then fixes the evaluation freeze on
+first delivery. Do not backdate arrivals across a confirmed end-of-day absence, move an
+observation backwards, retract a received batch or reintroduce a superseded intake.
+Later controls on the same batch can update coverage on a new day, not its receipt day
+or preflight result. A changed batch needs a new release ID. For contradictory evidence,
+preserve the log and escalate. Do not delete the database to clear a finding.
+
+Exact retries of the last observation in scope add no rows or alerts. Local alert keys
+are policy, source, target and finding, including distinct feed reasons. Check `new_alerts`
+for this invocation. A finding that returns after a quiet day keeps its original alert key.
+If that reference was lost or moved, the writer refuses to append or retry in that scope.
+No notification leaves the machine. If storage fails, preserve both databases, stop the
+writer and inspect the last recorded run. An unreadable log is not an empty log. These
+files are not authenticated or tamper-proof audit storage.
+
 ### Investigate a source mismatch
 
 Use the [full staged workflow](../README.md#receive-and-replay-a-source-in-separate-stages)

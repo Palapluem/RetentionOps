@@ -75,6 +75,17 @@ full-history inventory at the base included all 34 then-open heads and the same 
 pairs. Compare against current main independently. The [private pilot plan](../PRIVATE_PILOT.md)
 identifies the next owner decisions without granting deployment or source access.
 
+### Operator review (ROP-039B)
+
+Review the [scheduled delivery draft](https://github.com/Palapluem/RetentionOps/pull/74)
+at `3987005` before the [operator decision policy](https://github.com/Palapluem/RetentionOps/issues/73).
+Check the log and read boundary (`8e94fb9`), failure/recovery exercise (`6bd7496`) and
+[Data Quality Center](../evidence/ROP-039B_2026-12-29.md) (`2f61ec1`). Check the first-alert
+history fix (`669f873`) and the corrected producer export and AI boundary (`b54d6a5`).
+The base inventory included 35 open heads, with both prior shared pairs. Keep the dependency and the separate
+[permitted source and ground truth decision](https://github.com/Palapluem/RetentionOps/issues/72)
+open for human review. This incremental draft does not clear the combined candidate.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

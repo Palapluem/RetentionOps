@@ -4,6 +4,7 @@
 |---|---|
 | Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
 | Scheduled delivery | Independent day controls, explicit absence, late receipt, zero vs unknown, interleaved corrections, scoped evidence, invalid inputs, prior publication unchanged. [ROP-039A](evidence/ROP-039A_2026-12-29.md) |
+| Operator review | `tests/test_quality_center.py`, `apps/web/tests/quality-center.spec.ts` and `python scripts/rehearse_quality.py`: exact thresholds, conflicting histories, alert rollback, pinned reviews, corrected transfer and score restore. [ROP-039B](evidence/ROP-039B_2026-12-29.md) |
 | Time | Negative fixtures for future event/availability, immature label, each monthly deadline and one day late, including June inside the pooled train partition |
 | Input shifts | Unequal training sizes, fixed bin edges, exact threshold equality, zero and undersized cohorts, matched upstream anomalies, independent distributions, tampered evidence and stale status links. [ROP-037](evidence/ROP-037_2026-12-28.md) |
 | Changes after cutoff | Moved dates and competing plans, equal totals with different rows, frozen exposure, regrouping, same-day events, impossible per-row changes, score parity and legacy restore. [ROP-038](evidence/ROP-038_2026-12-28.md) |

@@ -3,6 +3,10 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 29, ROP-039B: [operator review and recovery](evidence/ROP-039B_2026-12-29.md)
+exercises seven local dispositions. The alert keys are local records, not delivered alerts.
+No private-target sign-off, admission automation or source authorization follows.
+
 December 29, ROP-039A: the [scheduled delivery rehearsal](evidence/ROP-039A_2026-12-29.md)
 uses supplied synthetic controls and has no deployment credentials. It cannot demonstrate a
 live upstream heartbeat, alert, authenticated user, approved source or recovery on a private

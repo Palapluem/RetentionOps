@@ -1,0 +1,30 @@
+{
+  "version": "quality-review-v1",
+  "highFee": 500,
+  "highPayments": 5,
+  "rules": {
+    "receipt_rejected": "reject",
+    "label_embargo": "reject",
+    "invalid_inputs": "reject",
+    "missing_delivery": "hold",
+    "late_receipt": "hold",
+    "export_behind": "hold",
+    "subscription_behind": "hold",
+    "subscription_unreported": "hold",
+    "activity_behind": "hold",
+    "activity_unreported": "hold",
+    "payment_failed_behind": "hold",
+    "payment_failed_unreported": "hold",
+    "renewal_behind": "hold",
+    "renewal_unreported": "hold",
+    "cancellation_behind": "hold",
+    "cancellation_unreported": "hold",
+    "pending": "wait",
+    "similar_plan_groups": "investigate",
+    "high_fee_plans": "investigate",
+    "high_payment_days": "investigate",
+    "limited_support": "investigate",
+    "input_shift": "investigate",
+    "count_changes": "investigate"
+  }
+}

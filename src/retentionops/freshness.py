@@ -1,18 +1,22 @@
 """Compare a delivery with an external schedule, never with the last model run."""
 
+from __future__ import annotations
+
 import os
 import stat
 from collections import Counter
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .data import parse_source_object
-from .delivery import Evidence, ReleaseId
-from .events import SOURCE_ID, Event, observe_event_source
+from .delivery import SOURCE_ID, Evidence, ReleaseId
 from .source_delivery import FEEDS, Count, Feed
+
+if TYPE_CHECKING:
+    from .events import Event, HistoryObserver
 
 
 class FeedWatermarks(Evidence):
@@ -61,11 +65,59 @@ class FreshnessReport(Evidence):
     state: Literal["covered", "pending", "overdue", "late"]
     delivery: DeliveryCheck | None
 
+    @model_validator(mode="after")
+    def reconcile(self):
+        expected, due, observed = self.expected_through, self.due_on, self.observed_on
+        if expected > min(due, observed) or self.state != _state(self.delivery, observed, due):
+            raise ValueError("Inconsistent schedule result")
+        batch = self.delivery
+        if not batch:
+            return self
+        if (
+            batch.source_release_id.rsplit("-", 1)[0] != self.source_id
+            or not batch.complete_through <= batch.received_on <= observed
+            or batch.received_late_days != max(0, (batch.received_on - due).days)
+            or batch.export_gap_days != max(0, (expected - batch.complete_through).days)
+            or tuple(f.feed for f in batch.feeds) != FEEDS
+            or not any(f.revisions for f in batch.feeds)
+        ):
+            raise ValueError("Inconsistent delivery evidence")
+        for f in batch.feeds:
+            gap = max(0, (expected - f.through).days) if f.through else None
+            if (
+                (f.through and f.through > batch.received_on)
+                or f.gap_days != gap
+                or f.state != _feed_state(gap)
+                or bool(f.last_occurred_at) != bool(f.revisions)
+                or bool(f.last_available_at) != bool(f.revisions)
+                or (
+                    f.revisions
+                    and not f.last_occurred_at <= f.last_available_at <= batch.complete_through
+                )
+            ):
+                raise ValueError("Inconsistent feed evidence")
+        return self
+
+
+def _feed_state(gap: int | None) -> str:
+    return "unreported" if gap is None else "behind" if gap else "covered"
+
+
+def _state(delivery: DeliveryCheck | None, observed: date, due: date) -> str:
+    if (
+        delivery
+        and not delivery.export_gap_days
+        and all(f.state == "covered" for f in delivery.feeds)
+    ):
+        return "late" if delivery.received_late_days else "covered"
+    return "pending" if observed < due else "overdue"
+
 
 class _FeedScan:
     """All revisions, including tombstones. Availability is context, not a watermark."""
 
-    def __init__(self):
+    def __init__(self, observer: HistoryObserver | None):
+        self.observer = observer
         self.counts: Counter[Feed] = Counter()
         self.occurred: dict[Feed, date] = {}
         self.available: dict[Feed, date] = {}
@@ -74,8 +126,12 @@ class _FeedScan:
         self.counts.clear()
         self.occurred.clear()
         self.available.clear()
+        if self.observer is not None:
+            self.observer.clear()
 
     def add(self, customer: str, history: list[Event]) -> None:
+        if self.observer is not None:
+            self.observer.add(customer, history)
         for row in history:
             feed = row.kind
             self.counts[feed] += 1
@@ -111,7 +167,10 @@ def _delivery(
     expected: date,
     due: date,
     observed: date,
+    observer: HistoryObserver | None,
 ) -> DeliveryCheck:
+    from .events import observe_event_source
+
     if status.source_release_id != release or status.observed_on != observed:
         raise ValueError("Feed status belongs to a different release or observation day")
     watermarks = status.through.model_dump()
@@ -121,7 +180,7 @@ def _delivery(
         raise ValueError(
             "Feed coverage must precede or equal receipt, and receipt cannot be in the future"
         )
-    scan = _FeedScan()
+    scan = _FeedScan(observer)
     try:
         manifest = observe_event_source(root, release, scan)
     except (OSError, ValueError, RuntimeError):
@@ -141,7 +200,7 @@ def _delivery(
                 last_available_at=scan.available.get(feed),
                 through=through,
                 gap_days=gap,
-                state="unreported" if gap is None else "behind" if gap else "covered",
+                state=_feed_state(gap),
             )
         )
     return DeliveryCheck(
@@ -164,6 +223,7 @@ def check_freshness(
     source_release: str | None = None,
     feed_status: Path | None = None,
     no_delivery: bool = False,
+    observer: HistoryObserver | None = None,
 ) -> FreshnessReport:
     """Observe at end of day. No job, model, receipt verification or saved clearance."""
     if not SOURCE_ID.fullmatch(source_id):
@@ -185,15 +245,8 @@ def check_freshness(
             expected_through,
             due_on,
             observed_on,
+            observer,
         )
-    if (
-        delivery
-        and not delivery.export_gap_days
-        and all(f.state == "covered" for f in delivery.feeds)
-    ):
-        state = "late" if delivery.received_late_days else "covered"
-    else:
-        state = "pending" if observed_on < due_on else "overdue"
     return FreshnessReport(
         schema_version="source-freshness-v1",
         source_type="SYNTHETIC",
@@ -201,6 +254,6 @@ def check_freshness(
         expected_through=expected_through,
         due_on=due_on,
         observed_on=observed_on,
-        state=state,
+        state=_state(delivery, observed_on, due_on),
         delivery=delivery,
     )

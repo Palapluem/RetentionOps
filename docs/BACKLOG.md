@@ -39,7 +39,7 @@ evidence, branch and PR before implementation.
 - [Check monthly label deadlines and monitor event inputs](https://github.com/Palapluem/RetentionOps/issues/67) — ROP-037; [matched upstream shifts and late correction](evidence/ROP-037_2026-12-28.md). Input shifts prompt review; late labels block replay.
 - [Preserve correction timing and compare later counts](https://github.com/Palapluem/RetentionOps/issues/69) — ROP-038; [40 changed rows with unchanged totals](evidence/ROP-038_2026-12-28.md). Keep cutoff inputs fixed even when later records change the retrospective counts.
 - [Verify delivery freshness independently and map the private pilot gates](https://github.com/Palapluem/RetentionOps/issues/71) — ROP-039A; [synthetic delivery rehearsal](evidence/ROP-039A_2026-12-29.md). This check has no authority over the active release.
-- [Decide quality actions, quarantine and release-pinned operator review](https://github.com/Palapluem/RetentionOps/issues/73) — ROP-039B, pending freshness contract review. The Data Quality Center and policy enforcement are not implemented.
+- [Decide quality actions, quarantine and release-pinned operator review](https://github.com/Palapluem/RetentionOps/issues/73) — ROP-039B; [local Data Quality Center rehearsal](evidence/ROP-039B_2026-12-29.md). Freshness and policy still need human review. No automated enforcement or external alerting.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

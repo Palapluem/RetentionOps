@@ -28,14 +28,51 @@ class _ScopeValue(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def _day(text: str) -> date:
+def _iso_date(text: str) -> date:
     try:
-        day = date.fromisoformat(text)
+        return date.fromisoformat(text)
     except ValueError:
         raise argparse.ArgumentTypeError("Use a valid YYYY-MM-DD date") from None
+
+
+def _day(text: str) -> date:
+    day = _iso_date(text)
     if day.isoformat() != text:
         raise argparse.ArgumentTypeError("Use YYYY-MM-DD")
     return day
+
+
+def _record_quality(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    from .quality_log import append_review
+    from .record_quality import observe_quality
+
+    if args.no_delivery:
+        if args.as_of is not None or args.source_receipt is not None:
+            parser.error("Absence cannot include --source-receipt or --as-of")
+    elif not args.source_receipt or not args.as_of:
+        parser.error("record-quality requires --source-receipt and --as-of for a delivery")
+    try:
+        observation = observe_quality(
+            args.root,
+            args.source_id,
+            args.expected_through,
+            args.due_on,
+            args.observed_on,
+            source_release=args.source_release,
+            feed_status=args.feed_status,
+            no_delivery=bool(args.no_delivery),
+            source_receipt=args.source_receipt,
+            freeze=args.as_of,
+        )
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+        parser.exit(1, "Cannot verify quality inputs. No observation recorded.\n")
+    try:
+        result = append_review(args.root, observation)
+    except (OSError, ValueError, RuntimeError, TypeError, sqlite3.Error):
+        parser.exit(1, "Quality record failed. Check conflicting evidence or local storage.\n")
+    print(result.model_dump_json(indent=2))
+    if result.review.action != "checks_met":
+        parser.exit({"wait": 3, "hold": 4, "investigate": 5, "reject": 6}[result.review.action])
 
 
 def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -45,7 +82,7 @@ def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Non
         parser.error("Provide each freshness option only once")
     if not all((args.source_id, args.expected_through, args.due_on, args.observed_on)):
         parser.error(
-            "check-freshness requires --source-id, --expected-through, --due-on and --observed-on"
+            f"{args.command} requires --source-id, --expected-through, --due-on and --observed-on"
         )
     if args.no_delivery:
         if args.source_release is not None or args.feed_status is not None:
@@ -55,7 +92,7 @@ def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Non
     if any(
         value is not None
         for value in (
-            args.as_of,
+            args.as_of if args.command == "check-freshness" else None,
             args.complete_through,
             args.customers,
             args.seed,
@@ -70,7 +107,9 @@ def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Non
             args.max_query_bytes,
         )
     ):
-        parser.error("check-freshness accepts only the schedule, delivery evidence and --root")
+        parser.error(f"{args.command} accepts only the schedule, delivery evidence and --root")
+    if args.command == "record-quality":
+        return _record_quality(parser, args)
     try:
         result = check_freshness(
             args.root,
@@ -104,6 +143,7 @@ def main() -> None:
             "source-receipt",
             "check-source",
             "check-freshness",
+            "record-quality",
             "inspect-inputs",
             "releases",
             "restore-release",
@@ -114,8 +154,8 @@ def main() -> None:
     parser.add_argument("--root", type=Path, action=_ScopeValue)
     parser.add_argument("--customers", type=int)
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--as-of", type=date.fromisoformat)
-    schedule = parser.add_argument_group("check-freshness only (end-of-day dates)")
+    parser.add_argument("--as-of", type=_iso_date, action=_ScopeValue)
+    schedule = parser.add_argument_group("check-freshness and record-quality (end-of-day dates)")
     schedule.add_argument(
         "--expected-through",
         type=_day,
@@ -159,7 +199,8 @@ def main() -> None:
     receipts.add_argument(
         "--source-receipt",
         type=Path,
-        help="Full producer receipt for check-source, inspect-inputs or run-events",
+        action=_ScopeValue,
+        help="Full producer receipt for check-source, inspect-inputs, record-quality or run-events",
     )
     parser.add_argument(
         "--by-cutoff",
@@ -185,16 +226,19 @@ def main() -> None:
         "run-events",
         "check-source",
         "inspect-inputs",
+        "record-quality",
     ):
-        parser.error("--source-receipt requires run-events or check-source or inspect-inputs")
+        parser.error(
+            "--source-receipt requires run-events or check-source or inspect-inputs or record-quality"
+        )
     if args.command != "restore-release" and (args.model_version or args.expected_active):
         parser.error("--model-version and --expected-active require restore-release")
-    if args.command == "check-freshness":
+    if args.command in ("check-freshness", "record-quality"):
         return _freshness(parser, args)
     if any(
         (args.expected_through, args.due_on, args.observed_on, args.feed_status, args.no_delivery)
     ):
-        parser.error("Freshness options require check-freshness")
+        parser.error("Freshness options require check-freshness or record-quality")
     root = args.root.resolve()
     args.as_of = args.as_of or DEFAULT_AS_OF
     args.customers = 650 if args.customers is None else args.customers

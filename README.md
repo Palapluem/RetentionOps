@@ -5,7 +5,7 @@ Next.js analyst workspace. **Local synthetic implementation under development.**
 GCS/BigQuery adapter is fake-client tested only. GCP deployment, real-data access, production
 authentication and release gates remain open. No cloud resources have been provisioned.
 
-[Path to a private pilot](docs/PRIVATE_PILOT.md) · [Scheduled delivery runbook](docs/OPERATIONS.md#check-a-scheduled-delivery) · [Rehearsal evidence](docs/evidence/ROP-039A_2026-12-29.md)
+[Path to a private pilot](docs/PRIVATE_PILOT.md) · [Scheduled delivery runbook](docs/OPERATIONS.md#check-a-scheduled-delivery) · [Freshness checks](docs/evidence/ROP-039A_2026-12-29.md) · [Operator review and recovery](docs/evidence/ROP-039B_2026-12-29.md)
 
 ```text
 Synthetic JSONL → staged validation → immutable source release
@@ -34,7 +34,7 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 
 | Web route | View |
 |---|---|
-| `/` or `/system` | System: retention review, release evidence and attempts |
+| `/` or `/system` | System: retention review, [Data Quality Center](docs/ANALYST_UX.md#data-quality-center), release evidence and attempts |
 | `/overview` | One-month campaign simulator, ranked fee exposure and holdout metrics |
 | `/risk` | Risk explorer, pinned subscriber details and signed SHAP values |
 | `/cohorts` | Cohort analytics |
@@ -225,6 +225,23 @@ matched. Two reports help decide what to investigate:
   40 of 650 rows changed without moving either total.
 
 Neither report changes the scoring inputs, triggers retraining or saves approval.
+
+**Optional: record an operator check.** This command writes to `artifacts/quality.sqlite`.
+It repeats the checks rather than importing their output. For the synthetic delivery above:
+
+```bash
+retentionops record-quality --root "$demo" --source-id demo-feed \
+  --expected-through 2026-11-03 --due-on 2026-11-04 --observed-on 2026-11-04 \
+  --source-release "$release" --feed-status "$demo/controls.json" \
+  --source-receipt "$demo/receipt.json" --as-of 2026-11-03
+```
+
+Open **System → Data Quality Center** with the API pointing at this root. Compare a
+[matched but overdue delivery](docs/evidence/rop-039b-hold.png) with a
+[timely but damaged one](docs/evidence/rop-039b-reject.png). Nonzero exits can mean a
+recorded wait, hold, investigation or rejection. [Check the action](docs/OPERATIONS.md#record-a-quality-review)
+before continuing. `checks_met` is not authorization. For a disposable seven-case exercise,
+run `python scripts/rehearse_quality.py` instead of changing an existing log.
 
 Run this separately only if you intend to train and publish:
 

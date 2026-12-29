@@ -8,6 +8,10 @@ flowchart LR
   I --> R[(Immutable event release + quality manifest)]
   R -. selected delivery .-> Z[Read-only freshness observation]
   Y[Schedule + independent feed controls or explicit absence] --> Z
+  Y --> J[Explicit operator check]
+  R -. full receipt and temporal inspection for delivered batch .-> J
+  J --> K[(Separate local observations and unique alert keys)]
+  K --> O
   G -. optional receipt before transfer .-> C{Export or activity matches?}
   R --> F[Point-in-time features + mature renewal labels]
   F --> C
@@ -50,8 +54,22 @@ absence. The same `HistoryObserver` interface supports transport fingerprints an
 separate freshness scan. The latter tracks five revision counts and two date maxima per
 feed without constructing features. The scan still needs the existing identity checks and
 scratch space for interleaving. The [observation](EVENT_CONTRACT.md#scheduled-delivery-source-freshness-v1)
-ends at stdout. No trainer, API or job-history reader consumes it. A future private target
-needs [independent controls and authenticated access](PRIVATE_PILOT.md).
+from `check-freshness` ends at stdout. A future private target needs
+[independent controls and authenticated access](PRIVATE_PILOT.md).
+
+`record_quality.py` reuses the freshness scan for target-day screens. A second scan runs
+full-receipt and temporal inspection on that immutable intake. `quality.py` derives the
+[operator response](OPERATIONS.md#record-a-quality-review). `quality_log.py` appends the
+aggregate observation and first alert keys in one transaction in `artifacts/quality.sqlite`.
+Before each append or retry the writer checks the observation sequence and rebuilds the
+first alert per finding for that policy, source and target under the write lock. This costs
+one pass over that schedule's history, not the entire database. A failed diagnostic write
+rolls back both the observation and its alert keys. System instead reads the last ten in a
+read-only snapshot and checks the alert references for those findings. It neither scans
+all previous schedules nor imports raw-event or training modules. The log and score store
+are independent, not one cross-database transaction.
+A damaged log cannot make valid scores unavailable or authorize a damaged publication.
+The active release, AI summary and trainer do not consume review decisions.
 
 `drift.py` counts fixed bins for the five inputs without importing a trainer. Inspection and
 replay each enforce the monthly deadlines in `data.py` and compute their own report. The

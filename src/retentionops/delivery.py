@@ -1,5 +1,6 @@
 """Bounded aggregate comparisons. No event, training or model imports on serving reads."""
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -11,6 +12,7 @@ CUTOFF_KEYS = tuple(map(str, CUTOFFS))
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
+SOURCE_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 ReleaseId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$")]
 
 
