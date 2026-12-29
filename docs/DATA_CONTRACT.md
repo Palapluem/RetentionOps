@@ -2,8 +2,9 @@
 
 ## Authorized source boundary
 
-The runnable paths use project-generated synthetic snapshots/events. The event pipeline can
-also accept a file only when every row conforms to the synthetic event contract below. No
+The runnable paths use project-generated synthetic snapshots/events. Only generated
+synthetic files may be submitted. Passing validation does not prove provenance. See
+[the source decision procedure](SOURCE_READINESS.md) before considering any other use. No
 external customer data was downloaded, no Kaggle agreement accepted and no KKBox use right established here.
 The [official KKBox rules page](https://www.kaggle.com/competitions/kkbox-churn-prediction-challenge/rules)
 did not expose readable rule text during inspection. An authenticated manual terms review
@@ -67,7 +68,9 @@ not a second copy. No observation changes the feature or score schema.
 
 ## Lineage and storage
 
-[Source policy v2](../contracts/source_policy.json) distinguishes the snapshot manifest
+[Source policy v3](../contracts/source_policy.json) records unresolved external purposes and
+owner checks. This is a public status record, not a runtime permission switch. It retains
+the distinction between the snapshot manifest
 (`source_release_required_fields`) from the event manifest (`event_release_required_fields`).
 The underlying v1 source schemas are unchanged. Replay rejects duplicate JSON names and
 checks value types, including `true` versus `1`. Object key order and whitespace do not

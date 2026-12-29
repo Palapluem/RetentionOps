@@ -12,10 +12,51 @@ from retentionops.data import (
     LABEL_HORIZON_DAYS,
     Snapshot,
     ingest_snapshots,
+    read_manifest,
 )
 from retentionops.events import generate_events, ingest_event_source, load_event_source
 
 CONTRACTS = Path(__file__).parents[1] / "contracts"
+
+
+def test_external_decisions_remain_separate_and_unestablished():
+    # A reviewed change to the register must not silently pass as today's boundary.
+    policy = read_manifest(CONTRACTS / "source_policy.json")
+    assert policy["version"] == 3
+    assert policy["public_demo_mode"] == "SYNTHETIC"
+    assert policy["external_data_accessed"] is False
+    assert policy["kkbox"]["status"] == "BLOCKED_PENDING_RIGHTS_REVIEW"
+    for flag in (
+        "terms_read_and_accepted",
+        "cloud_processing_approved",
+        "raw_redistribution_approved",
+    ):
+        assert policy["kkbox"][flag] is False
+    assert policy["external_review"] == {
+        "access": "BLOCKED",
+        "purposes": dict.fromkeys(
+            (
+                "local_analysis",
+                "cloud_transfer",
+                "training",
+                "derived_artifacts",
+                "aggregate_presentation",
+                "shadow_scoring",
+            ),
+            "NOT_ESTABLISHED",
+        ),
+        "owner_checks": dict.fromkeys(
+            (
+                "source_contract",
+                "retention_and_deletion",
+                "key_separation",
+                "availability_and_coverage",
+                "eligibility_and_renewal",
+                "hand_checked_examples",
+            ),
+            "PENDING",
+        ),
+    }
 
 
 def test_feature_and_source_contracts_match_both_intake_paths(csv_path, tmp_path):
@@ -36,8 +77,7 @@ def test_feature_and_source_contracts_match_both_intake_paths(csv_path, tmp_path
     assert feature["source_type"] == snapshot["source_type"] == events["source_type"] == "SYNTHETIC"
     assert set(policy["source_release_required_fields"]) == snapshot.keys()
     assert set(policy["event_release_required_fields"]) == events.keys()
-    assert policy["external_data_accessed"] is False
-    assert policy["kkbox"]["status"] == "BLOCKED_PENDING_RIGHTS_REVIEW"
+    assert "external_review" not in snapshot and "external_review" not in events
 
 
 @pytest.mark.parametrize("change", ["duplicate", "number-type", "boolean-type"])

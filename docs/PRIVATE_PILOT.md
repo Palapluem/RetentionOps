@@ -76,11 +76,12 @@ serve old scores under a new label.
 
 ## Authority and ground truth
 
-Record a decision for each of local analysis, training, cloud transfer, derived artifacts,
-aggregate presentation and deletion. Require retention dates, key separation, authorized
-roles and a deletion test. Keep sensitive evidence in the approved system, not this repo or
-issues. No synthetic renaming of external records. A flat snapshot without reliable arrival
-history supports at most an explicitly approved offline study, not point-in-time verification.
+Use the [source decision procedure](SOURCE_READINESS.md) for gate 3. Local analysis,
+training, cloud transfer, derived artifacts, aggregate presentation and shadow scoring
+require separate decisions. Set retention dates and test key separation and deletion.
+Keep sensitive evidence in the approved system. No synthetic renaming of external records.
+A flat snapshot without reliable arrival history supports at most an explicitly approved
+offline study, not point-in-time verification.
 
 Before access, hand-check simulated renewal, non-renewal and ambiguous cases with the
 business owner. Specify eligibility, prediction time, grace period, reversals, cancellation,

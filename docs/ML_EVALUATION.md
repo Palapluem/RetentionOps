@@ -80,7 +80,8 @@ record for this bounded workflow; MLflow is not part of this slice.
 These metrics are synthetic smoke measurements. They do not establish prospective quality,
 production calibration, KKBox performance or campaign uplift. Cloud batch scoring, BigQuery
 MERGE, Cloud Run jobs, remote artifact registry, calibration tuning and real-data promotion
-remain gated by source rights and cloud readiness in issue #2. See [model card](MODEL_CARD.md)
+remain gated by [source rights and business review](SOURCE_READINESS.md) and separate
+[cloud approval](https://github.com/Palapluem/RetentionOps/issues/2). See [model card](MODEL_CARD.md)
 and the [paired candidate evaluation](evidence/ROP-030_2026-12-26.md). Historical v2
 [LightGBM results](evidence/ML_LIGHTGBM_2026-11-04.md) describe the prior trainer. V1 and
 v2 retain their original verification rules. Restoring a verified release reads its
