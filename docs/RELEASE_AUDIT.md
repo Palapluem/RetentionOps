@@ -3,6 +3,11 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 29, ROP-039A: the [scheduled delivery rehearsal](evidence/ROP-039A_2026-12-29.md)
+uses supplied synthetic controls and has no deployment credentials. It cannot demonstrate a
+live upstream heartbeat, alert, authenticated user, approved source or recovery on a private
+target. The [pilot plan](PRIVATE_PILOT.md) proposes separate tests and owners. No gate changes.
+
 December 26, ROP-031: the [offline ensemble comparison](evidence/ROP-031_2026-12-26.md)
 did not justify adopting the challenger. The combined review tree retains the ROP-030
 training proposal. Verify actual-target CI and human approval independently of the ML result.

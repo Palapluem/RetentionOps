@@ -66,6 +66,15 @@ keeps the historical ranking and both marginal distributions unchanged. At `4cd1
 33 then-open heads were ancestors; the two shared pairs were unchanged. Refresh the
 inventory, base and CI before any integration decision.
 
+### Scheduled delivery (ROP-039A)
+
+Start from [Preserve correction timing and compare late input counts without rescoring](https://github.com/Palapluem/RetentionOps/pull/70)
+at `440f312`. Inspect the independent observation and verification in `71aba13`, then the
+[disposable pipeline rehearsal](../../scripts/rehearse_freshness.py) in `35cbf3b`. The
+full-history inventory at the base included all 34 then-open heads and the same shared
+pairs. Compare against current main independently. The [private pilot plan](../PRIVATE_PILOT.md)
+identifies the next owner decisions without granting deployment or source access.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

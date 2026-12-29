@@ -134,6 +134,8 @@ jobs:
           PY
       - name: Verify installed packages in the actual pipeline image
         run: docker compose run --rm --no-deps -T pipeline python -I - requirements.lock --project pyproject.toml < scripts/check_python_inventory.py
+      - name: Distinguish a matched export from an overdue feed in a disposable root
+        run: docker compose run --rm --no-deps -T pipeline python - < scripts/rehearse_freshness.py
       - run: docker compose run --rm pipeline
       - run: curl --fail http://127.0.0.1:8000/ready
       - name: Verify failed and successful restores through the web proxy

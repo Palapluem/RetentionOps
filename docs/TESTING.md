@@ -3,6 +3,7 @@
 | Boundary | Evidence required |
 |---|---|
 | Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
+| Scheduled delivery | Independent day controls, explicit absence, late receipt, zero vs unknown, interleaved corrections, scoped evidence, invalid inputs, prior publication unchanged. [ROP-039A](evidence/ROP-039A_2026-12-29.md) |
 | Time | Negative fixtures for future event/availability, immature label, each monthly deadline and one day late, including June inside the pooled train partition |
 | Input shifts | Unequal training sizes, fixed bin edges, exact threshold equality, zero and undersized cohorts, matched upstream anomalies, independent distributions, tampered evidence and stale status links. [ROP-037](evidence/ROP-037_2026-12-28.md) |
 | Changes after cutoff | Moved dates and competing plans, equal totals with different rows, frozen exposure, regrouping, same-day events, impossible per-row changes, score parity and legacy restore. [ROP-038](evidence/ROP-038_2026-12-28.md) |
@@ -43,7 +44,14 @@ git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/input-dr
 npm --prefix apps/web run test:e2e -- tests/input-drift.spec.ts tests/input-revisions.spec.ts
 ```
 
-The container drill compares both inspection reports with replay. One subscriber loses one
+Run `python -m pytest -q tests/test_freshness.py` and `python scripts/rehearse_freshness.py`.
+The second command creates an earlier synthetic publication **in its own disposable root**,
+then compares a matched export against alternate feed controls. It checks exit codes, hashes
+the root and verifies that only the earlier publication remains. The container job runs the
+same script with the image's installed package. No production schedule or cloud is needed.
+The exporter also generates `feed_status.schema.json` and `source_freshness.schema.json`.
+
+The separate container replay drill compares both inspection reports with replay. One subscriber loses one
 active day and gains two failed payments in the later view. The drill then removes a renewal
 in transit and supplies a separate matched export with a late label correction. Check the
 active comparison and scores, receipt diagnostic and label failure separately through the proxy.

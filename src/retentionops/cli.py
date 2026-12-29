@@ -19,6 +19,76 @@ from .recovery import list_releases, restore_release
 from .runs import complete_source_stage, tracked_run
 
 
+class _ScopeValue(argparse.Action):
+    """Detect ambiguous freshness scopes without changing other commands' defaults."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            namespace.repeated_scope = True
+        setattr(namespace, self.dest, values)
+
+
+def _day(text: str) -> date:
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("Use a valid YYYY-MM-DD date") from None
+    if day.isoformat() != text:
+        raise argparse.ArgumentTypeError("Use YYYY-MM-DD")
+    return day
+
+
+def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    from .freshness import check_freshness
+
+    if args.repeated_scope or args.no_delivery > 1:
+        parser.error("Provide each freshness option only once")
+    if not all((args.source_id, args.expected_through, args.due_on, args.observed_on)):
+        parser.error(
+            "check-freshness requires --source-id, --expected-through, --due-on and --observed-on"
+        )
+    if args.no_delivery:
+        if args.source_release is not None or args.feed_status is not None:
+            parser.error("--no-delivery cannot include --source-release or --feed-status")
+    elif args.source_release is None or args.feed_status is None:
+        parser.error("Provide --source-release and --feed-status, or --no-delivery")
+    if any(
+        value is not None
+        for value in (
+            args.as_of,
+            args.complete_through,
+            args.customers,
+            args.seed,
+            args.input,
+            args.output,
+            args.model_version,
+            args.expected_active,
+            args.bucket,
+            args.table,
+            args.location,
+            args.max_upload_bytes,
+            args.max_query_bytes,
+        )
+    ):
+        parser.error("check-freshness accepts only the schedule, delivery evidence and --root")
+    try:
+        result = check_freshness(
+            args.root,
+            args.source_id,
+            args.expected_through,
+            args.due_on,
+            args.observed_on,
+            source_release=args.source_release,
+            feed_status=args.feed_status,
+            no_delivery=bool(args.no_delivery),
+        )
+    except ValueError as exc:
+        parser.exit(1, f"Freshness check failed: {exc}\n")
+    print(result.model_dump_json(indent=2))
+    if result.state != "covered":
+        parser.exit(3 if result.state == "pending" else 4)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="RetentionOps synthetic local pipeline")
     parser.add_argument(
@@ -33,21 +103,55 @@ def main() -> None:
             "check-activity",
             "source-receipt",
             "check-source",
+            "check-freshness",
             "inspect-inputs",
             "releases",
             "restore-release",
             "publish-gcp",
         ],
     )
-    parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--customers", type=int, default=650)
-    parser.add_argument("--seed", type=int, default=SEED)
-    parser.add_argument("--as-of", type=date.fromisoformat, default=DEFAULT_AS_OF)
+    parser.set_defaults(repeated_scope=False)
+    parser.add_argument("--root", type=Path, action=_ScopeValue)
+    parser.add_argument("--customers", type=int)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--as-of", type=date.fromisoformat)
+    schedule = parser.add_argument_group("check-freshness only (end-of-day dates)")
+    schedule.add_argument(
+        "--expected-through",
+        type=_day,
+        action=_ScopeValue,
+        help="Coverage target, not a source claim",
+    )
+    schedule.add_argument(
+        "--due-on", type=_day, action=_ScopeValue, help="Inclusive receipt deadline"
+    )
+    schedule.add_argument(
+        "--observed-on",
+        type=_day,
+        action=_ScopeValue,
+        help="Explicit observation day, not the model freeze",
+    )
+    schedule.add_argument(
+        "--feed-status",
+        type=Path,
+        action=_ScopeValue,
+        help="Independent controls for the selected release",
+    )
+    schedule.add_argument(
+        "--no-delivery",
+        action="count",
+        default=0,
+        help="Explicit absence; never infer from a missing file",
+    )
     parser.add_argument("--input", type=Path, help="Synthetic event JSONL file to ingest")
     parser.add_argument("--output", type=Path, help="Output path for generate-events")
-    parser.add_argument("--source-id", help="Stable source identity for an ingested event file")
+    parser.add_argument(
+        "--source-id", action=_ScopeValue, help="Stable source identity for an ingested event file"
+    )
     parser.add_argument("--complete-through", type=date.fromisoformat)
-    parser.add_argument("--source-release", help="Previously ingested event release ID")
+    parser.add_argument(
+        "--source-release", action=_ScopeValue, help="Previously ingested event release ID"
+    )
     receipts = parser.add_mutually_exclusive_group()
     receipts.add_argument(
         "--activity-receipt", type=Path, help="Required for check-activity; optional for run-events"
@@ -72,7 +176,7 @@ def main() -> None:
         "--max-query-bytes", type=int, help="Maximum bytes billed per reconciliation query"
     )
     args = parser.parse_args()
-    root = args.root.resolve()
+    args.root = args.root or Path(".")
     if args.by_cutoff and args.command != "activity-receipt":
         parser.error("--by-cutoff requires activity-receipt")
     if args.activity_receipt is not None and args.command not in ("run-events", "check-activity"):
@@ -85,6 +189,16 @@ def main() -> None:
         parser.error("--source-receipt requires run-events or check-source or inspect-inputs")
     if args.command != "restore-release" and (args.model_version or args.expected_active):
         parser.error("--model-version and --expected-active require restore-release")
+    if args.command == "check-freshness":
+        return _freshness(parser, args)
+    if any(
+        (args.expected_through, args.due_on, args.observed_on, args.feed_status, args.no_delivery)
+    ):
+        parser.error("Freshness options require check-freshness")
+    root = args.root.resolve()
+    args.as_of = args.as_of or DEFAULT_AS_OF
+    args.customers = 650 if args.customers is None else args.customers
+    args.seed = SEED if args.seed is None else args.seed
     try:
         if args.command == "releases":
             result = list_releases(root)

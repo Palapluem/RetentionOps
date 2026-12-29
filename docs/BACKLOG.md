@@ -38,6 +38,8 @@ evidence, branch and PR before implementation.
 - [Verify every feed before replay](https://github.com/Palapluem/RetentionOps/issues/65) — ROP-036; [equal-volume substitutions and recovery](evidence/ROP-036_2026-12-27.md). The full receipt covers normalized revisions, not sender authentication or upstream capture.
 - [Check monthly label deadlines and monitor event inputs](https://github.com/Palapluem/RetentionOps/issues/67) — ROP-037; [matched upstream shifts and late correction](evidence/ROP-037_2026-12-28.md). Input shifts prompt review; late labels block replay.
 - [Preserve correction timing and compare later counts](https://github.com/Palapluem/RetentionOps/issues/69) — ROP-038; [40 changed rows with unchanged totals](evidence/ROP-038_2026-12-28.md). Keep cutoff inputs fixed even when later records change the retrospective counts.
+- [Verify delivery freshness independently and map the private pilot gates](https://github.com/Palapluem/RetentionOps/issues/71) — ROP-039A; [synthetic delivery rehearsal](evidence/ROP-039A_2026-12-29.md). This check has no authority over the active release.
+- [Decide quality actions, quarantine and release-pinned operator review](https://github.com/Palapluem/RetentionOps/issues/73) — ROP-039B, pending freshness contract review. The Data Quality Center and policy enforcement are not implemented.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage
@@ -45,6 +47,8 @@ changes when integrating these branches; a green check against one PR's current 
 not prove the combined stack. Keep review diffs focused and retest after each base change.
 
 ## External readiness and schedule
+
+Use the [private pilot work order](PRIVATE_PILOT.md) for the next decisions. [Establish permitted source use, eligibility and renewal ground truth](https://github.com/Palapluem/RetentionOps/issues/72) (ROP-040) can proceed as a human decision in parallel. No records are requested. The November dates below are historical planning targets, not evidence of delivery.
 
 The owner has not created a GCP account. The resource plan and Thai onboarding guide are
 available, while account/project/region/budget and cost/IAM approvals remain open. Source

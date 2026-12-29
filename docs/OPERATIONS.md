@@ -106,6 +106,41 @@ no new event release and does not alter the serving publication. This path does 
 to GCS or BigQuery. The separate cloud adapter is optional and not verified against a real
 GCP account; see [cloud ingestion](CLOUD_INGESTION.md).
 
+### Check a scheduled delivery
+
+Agree on the source, target, calendar and receipt deadline **before** inspecting the batch.
+Use a separate arrival log and upstream coverage controls for the exact release. Do not
+copy the last event date, the export watermark or yesterday's result into a missing field.
+The [README example](../README.md#receive-and-replay-a-source-in-separate-stages) uses a
+simulated control. For an unknown feed, supply the feed name with a JSON `null` value.
+
+If the recipient confirms nothing arrived, no job or filesystem search is needed:
+
+```bash
+code=0
+retentionops check-freshness --source-id demo-feed --expected-through 2026-11-03 \
+  --due-on 2026-11-04 --observed-on 2026-11-04 --no-delivery || code=$?
+printf 'Freshness exit: %s\n' "$code"
+```
+
+This reports `overdue`, exit 4. Consumers must check the original exit **and** state. The
+example captures it so a shell with `set -e` can inspect a valid nonzero observation.
+
+| Result | Next operator action |
+|---|---|
+| 0 `covered` | Check the original producer receipt and run `inspect-inputs`. Coverage alone cannot detect a missing renewal in transit or a late label. |
+| 3 `pending` | Record the unresolved feed or absence and check again at the close of the deadline with a new observation. Do not train on a pending result. |
+| 4 `overdue` | Check `delivery` first. If null, verify receipt with the sender. Otherwise compare the export shortfall and every `behind` or `unreported` feed. Keep the prior verified publication. |
+| 4 `late` | The supplied dates now cover the target. Keep the missed deadline visible and request review before replay. Do not backdate receipt. |
+| 1 invalid evidence / 2 invalid usage | No report. Check the schedule, exact release, [control format and dates](EVENT_CONTRACT.md#scheduled-delivery-source-freshness-v1), then verify immutable intake. Do not relabel as absence. |
+
+A covered feed can have zero revisions. A busy feed can be behind even with a correction
+available today. If bytes change, ingest a new immutable version and obtain evidence for that
+version. Never reuse a different release's control, alter a failed receipt or skip a check
+that failed. Repeat the receipt and temporal checks independently. Only a separate, deliberate
+`run-events` can publish. This is an operator procedure, **not** a scheduled alert, automatic
+quarantine or a gate wired into the trainer. No change to `/ready` is expected.
+
 ### Investigate a source mismatch
 
 Use the [full staged workflow](../README.md#receive-and-replay-a-source-in-separate-stages)

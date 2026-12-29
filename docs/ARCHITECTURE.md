@@ -6,6 +6,8 @@
 flowchart LR
   G[Synthetic generator or synthetic JSONL file] --> I[Staged intake: schema, identity, revision, watermark]
   I --> R[(Immutable event release + quality manifest)]
+  R -. selected delivery .-> Z[Read-only freshness observation]
+  Y[Schedule + independent feed controls or explicit absence] --> Z
   G -. optional receipt before transfer .-> C{Export or activity matches?}
   R --> F[Point-in-time features + mature renewal labels]
   F --> C
@@ -42,6 +44,14 @@ partial results before regrouping interleaved customers. Matched summaries are c
 the source manifest hash. A failed comparison belongs to its attempt in `source_failures`,
 not the current model. Corrupt optional details are omitted on read; corrupt publication
 evidence blocks score reads.
+
+`freshness.py` compares a schedule with one verified delivery or explicitly reported
+absence. The same `HistoryObserver` interface supports transport fingerprints and the
+separate freshness scan. The latter tracks five revision counts and two date maxima per
+feed without constructing features. The scan still needs the existing identity checks and
+scratch space for interleaving. The [observation](EVENT_CONTRACT.md#scheduled-delivery-source-freshness-v1)
+ends at stdout. No trainer, API or job-history reader consumes it. A future private target
+needs [independent controls and authenticated access](PRIVATE_PILOT.md).
 
 `drift.py` counts fixed bins for the five inputs without importing a trainer. Inspection and
 replay each enforce the monthly deadlines in `data.py` and compute their own report. The
