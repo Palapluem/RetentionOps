@@ -71,7 +71,7 @@ not a second copy. No observation changes the feature or score schema.
 [Source policy v3](../contracts/source_policy.json) records unresolved external purposes and
 owner checks. This is a public status record, not a runtime permission switch. It retains
 the distinction between the snapshot manifest
-(`source_release_required_fields`) from the event manifest (`event_release_required_fields`).
+(`source_release_required_fields`) and the event manifest (`event_release_required_fields`).
 The underlying v1 source schemas are unchanged. Replay rejects duplicate JSON names and
 checks value types, including `true` versus `1`. Object key order and whitespace do not
 change manifest meaning. The original CSV and JSONL hashes still cover the exact bytes.
@@ -117,6 +117,8 @@ metadata-only limitation still applies to legacy `retentionops all`.
 Validate actual licensed source columns rather than assuming their presence. Record event
 and correction availability timestamps, immutable source IDs, eligible expiring subscriptions,
 grace-period label rules, freeze/watermarks, lookback closure and exclusion reasons. The
-proposed seven-days-before-expiry cutoff is not approved until source evidence supports it.
-Every join needs an explicit grain and cardinality check. Every feature needs an independent
-event-level cutoff test. Mature cohort rate = churned eligible / eligible expiring customers.
+[seven-day lead exercise](RENEWAL_REVIEW.md) is not approved. It would require different
+cohort spacing as well as source evidence. Every join needs an explicit grain and
+cardinality check. Every feature needs an independent event-level cutoff test. Report the
+churn fraction among eligible, mature, resolved outcomes alongside coverage of the full
+at-risk population. Neither unresolved eligibility nor missing outcomes mean non-churn.

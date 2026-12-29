@@ -20,6 +20,11 @@ horizon alone cannot establish whether later corrections were available at freez
 This is a project-defined simulation, not the unverified KKBox competition definition.
 Repeated monthly opportunities can represent reactivation; it is not a survival cohort.
 
+The separate [business-owner worksheet](RENEWAL_REVIEW.md) asks about an earlier
+prediction, paid settlement and independent confirmation of outcome coverage. This
+simulator has no settlement ledger, dispute state or independent label-confirmation
+clock. Do not use its binary outputs to adjudicate unresolved business cases.
+
 ## Local source intake and replay
 
 The first local pipeline stage accepts newline-delimited JSON only when each row conforms to

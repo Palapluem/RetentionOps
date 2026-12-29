@@ -40,8 +40,11 @@ Serving uses local SQLite. Cloud and production authentication are not configure
 | `/cohorts` | Cohort analytics |
 | `/status` | Data & model lineage, input shifts, changes after cutoff, delivery checks and average score contributions |
 
-All sources and outcomes remain generated synthetic data. Approved real-source access and
-a business ground-truth definition are still open gates.
+All sources and outcomes remain generated synthetic data. **No external source is approved.**
+For the owner review, start with [permitted uses and deletion](docs/SOURCE_READINESS.md),
+then [work the renewal examples](docs/RENEWAL_REVIEW.md) before viewing the
+[answer key and calendar conflict](docs/evidence/ROP-040_2026-12-29.md). The proposed
+seven-day lead does not change the expiry-day demo.
 
 ### Three-minute review
 

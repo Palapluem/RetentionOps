@@ -83,10 +83,11 @@ Keep sensitive evidence in the approved system. No synthetic renaming of externa
 A flat snapshot without reliable arrival history supports at most an explicitly approved
 offline study, not point-in-time verification.
 
-Before access, hand-check simulated renewal, non-renewal and ambiguous cases with the
-business owner. Specify eligibility, prediction time, grace period, reversals, cancellation,
-reinstatement, overlapping plans and late corrections. Exclude unresolved outcomes from
-performance claims and report their denominator. Do not assume the simulator's 30-day rule.
+Before access, have the business owner hand-check the [renewal worksheet](RENEWAL_REVIEW.md),
+including non-renewal and ambiguous cases. Specify eligibility, prediction time, grace,
+reversals, cancellation, reinstatement, overlapping plans and late corrections. Exclude
+unresolved outcomes from performance claims and report their denominator. Do not assume
+the simulator's 30-day rule.
 
 ## First environment decision and cost stop
 

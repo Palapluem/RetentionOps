@@ -14,6 +14,12 @@ to the same cross-cohort label embargo; a label is available no earlier than cut
 | Validation | 2026-08-31 | 2026-09-30 | 2026-09-30 | Select by average precision |
 | Test | 2026-09-30 | 2026-10-30 | Evaluation freeze | Evaluate the frozen selection and references once |
 
+The [proposed business exercise](RENEWAL_REVIEW.md) moves prediction seven days before
+expiry. With grace unchanged, maturity would then be **37 days from prediction**. Even
+without late corrections the first three cohorts would miss the next prediction deadlines
+by [6, 6 and 7 days](evidence/ROP-040_2026-12-29.md#calendar-check). Do not reuse this
+split for that proposal. The simulation and training protocol here are unchanged.
+
 Labels must be available by the **next monthly cutoff**, including within train. The freeze
 (default 2026-11-03) is also an upper bound for every row. A June correction learned on
 1 August is too late even if the latest label in the combined training partition is unchanged.

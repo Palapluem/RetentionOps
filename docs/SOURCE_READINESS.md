@@ -108,7 +108,7 @@ this source remains blocked for ROP-040.
    locations, allowed use, start trigger, maximum duration, exact deletion date, withdrawal
    deadline, method, backup expiry, exception authority and independent verifier. No dates
    are approved here. If a copy cannot meet the requirements, do not create it.
-3. Rehearse with generated markers on the proposed approved target. Test denial, expiry
+3. Once an environment is approved, rehearse with generated markers. Test denial, expiry
    and withdrawal: stop jobs and sharing, revoke access, trace descendants, remove or
    isolate affected copies, verify version history, and test a restore cannot reintroduce
    deleted material. Retire affected models until permitted remediation is verified. Recheck
@@ -121,10 +121,11 @@ this source remains blocked for ROP-040.
 
 ## Sign-off and public response
 
-The business owner and an independent reviewer should each work the synthetic examples
-before seeing the answer key. Compare eligibility, outcome, first defensible date and
-reason, including a positive, negative and ambiguous case. Record differences privately;
-revise the definition, examples and temporal checks together, then repeat. **No access**
+The business owner and an independent reviewer should each work the
+[synthetic examples](RENEWAL_REVIEW.md) before seeing the answer key. Compare
+eligibility, outcome, first defensible date and reason for at least one positive, one
+negative and one ambiguous case. Record differences privately; revise the definition,
+examples and temporal checks together, then repeat. **No access**
 until the responsible humans approve the reviewed source contract and examples, all
 required purposes and controls hold, and the separate [environment and pilot decisions](PRIVATE_PILOT.md)
 apply to the proposed use. A synthetic rehearsal can proceed independently.

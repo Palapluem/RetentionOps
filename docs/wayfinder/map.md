@@ -86,6 +86,16 @@ The base inventory included 35 open heads, with both prior shared pairs. Keep th
 [permitted source and ground truth decision](https://github.com/Palapluem/RetentionOps/issues/72)
 open for human review. This incremental draft does not clear the combined candidate.
 
+### Source and business review (ROP-040)
+
+Review after the [operator draft](https://github.com/Palapluem/RetentionOps/pull/75)
+at `994a116` for an isolated diff. Its full history contained all 36 then-open PR heads,
+not 36 approvals. The [source decision](https://github.com/Palapluem/RetentionOps/issues/72)
+can proceed independently of integration and cloud planning. Start with the
+[private decision procedure](../SOURCE_READINESS.md) and [worksheet](../RENEWAL_REVIEW.md).
+Compare the [synthetic answers and timing](../evidence/ROP-040_2026-12-29.md) only after
+independent assessment. Leave the decision open until the responsible humans respond.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

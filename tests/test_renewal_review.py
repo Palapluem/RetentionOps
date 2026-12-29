@@ -1,6 +1,7 @@
 """Independent answers to the synthetic exercise, not business-owner adjudication."""
 
 import json
+import re
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -101,6 +102,30 @@ def test_worksheet_answers(sheet, eligible, result, day, examples):
         assert answer["label_day"] == day, example
 
 
+def test_human_worksheet_and_printed_answer_key_match_the_calculation(sheet):
+    docs = SCRIPT.parents[1] / "docs"
+
+    def cases(path):
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if re.fullmatch(r"[PRVT][0-9]+", cells[0]):
+                rows.append(cells)
+        ids = [row[0] for row in rows]
+        assert len(ids) == len(set(ids)) and set(ids) == sheet["answers"].keys()
+        return rows
+
+    for _, prompt in cases(docs / "RENEWAL_REVIEW.md"):
+        assert prompt
+    for key, eligible, result, day, reason in cases(docs / "evidence/ROP-040_2026-12-29.md"):
+        assert reason
+        assert sheet["answers"][key] == {
+            "eligible": {"yes": True, "no": False, "unresolved": None}[eligible],
+            "result": result,
+            "label_day": None if day == "—" else int(day),
+        }, key
+
+
 def test_only_determinate_eligible_examples_get_a_label_date(sheet):
     examples = [key for *_, group in ANSWERS for key in group.split()]
     answers = sheet["answers"]
@@ -126,6 +151,14 @@ def test_only_determinate_eligible_examples_get_a_label_date(sheet):
 )
 def test_contradictory_evidence_is_blocked_not_silent_nonrenewal(example):
     assert answer(example) == Answer(True, "blocked")
+
+
+def test_both_confirmation_and_reversal_must_be_known_before_using_a_label():
+    reversal = EXAMPLES["V1"]  # On day +32.
+    assert answer(reversal._replace(coverage=(30, 31))) == Answer(True, "churn", 32)
+    assert answer(reversal._replace(coverage=(30, 33))) == Answer(True, "churn", 33)
+    assert answer(reversal._replace(coverage=(30, 33), freeze=32)) == Answer(True, "pending")
+    assert answer(reversal._replace(history_through=None)) == Answer(True, "pending")
 
 
 def test_stale_controls_and_new_freeze_cannot_change_original_answer():
@@ -175,11 +208,12 @@ def plan():
 def test_example_is_not_a_new_cutoff_or_coverage_rule_in_the_simulator(sheet, plan):
     # The expiry-day simulator can see the plan that P2 could not see a week earlier.
     expiry = date(2026, 9, 30)
-    plan = plan.model_copy(update={"available_at": date(2026, 9, 24)})
-    rows, _ = build_features([plan], DEFAULT_AS_OF, DEFAULT_AS_OF, (expiry,))
+    late_plan = plan.model_copy(update={"available_at": date(2026, 9, 24)})
+    rows, _ = build_features([late_plan], DEFAULT_AS_OF, DEFAULT_AS_OF, (expiry,))
     assert len(rows) == 1 and rows[0].as_of_date == expiry
     assert sheet["answers"]["P2"]["eligible"] is False
     # Its single supplied completeness watermark cannot express T4's later attestation.
+    rows, _ = build_features([plan], DEFAULT_AS_OF, DEFAULT_AS_OF, (expiry,))
     assert rows[0].churn_30d == 1 and rows[0].label_available_at == date(2026, 10, 30)
     assert sheet["answers"]["T4"]["label_day"] == 32
 
