@@ -6,6 +6,13 @@
 flowchart LR
   G[Synthetic generator or synthetic JSONL file] --> I[Staged intake: schema, identity, revision, watermark]
   I --> R[(Immutable event release + quality manifest)]
+  G --> AA[Original availability batches + linked producer receipts]
+  AA --> AB[(Bronze bytes + Silver revisions + checkpoints in one local SQLite transaction)]
+  AB --> AC[Read-only pinned chain audit]
+  AC --> AD{Explicit seal matches full producer proof?}
+  G -. original whole export at requested freeze .-> AD
+  AD -->|Yes: publish staged normalized history| R
+  AD -->|No| AE[No new event release or queue change]
   R -. selected delivery .-> Z[Read-only freshness observation]
   Y[Schedule + independent feed controls or explicit absence] --> Z
   Y --> J[Explicit operator check]
@@ -37,6 +44,23 @@ flowchart LR
   X --> U[Next.js analyst workspace]
   U --> V[Browser-only scenario, no campaign execution]
 ```
+
+### Incremental intake and Gold
+
+`batches.py` measures one producer interval. `increments.py` appends Bronze and Silver
+in the same transaction, using the `(seq, line)` indexes for interval checks and the
+`(event_id, revision)` key for predecessor checks. Normal append work includes the receipt
+chain and new rows, not a full payload replay. A separate index provides deterministic
+customer order. Whole-chain verification reads the stored bytes and normalized rows.
+Seal holds that read snapshot through staged full-export reconciliation. A mismatch can
+leave a valid accepted chain but cannot activate features or replace the queue.
+
+The sealed release joins the same downstream path as full intake. Gold consists of the
+existing customer × cutoff features, activity diagnostics and mature labels, then a
+separately committed score publication. No model or API reads from the incremental store.
+See [physical keys, evidence, costs and recovery](INCREMENTAL_INGESTION.md#what-persists).
+
+### Shared event path
 
 `events.py` owns event schema, local intake, immutable raw source releases, quality reports and
 point-in-time feature derivation. `data.py` owns the earlier snapshot schema/intake;

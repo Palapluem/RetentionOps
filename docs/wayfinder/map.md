@@ -105,6 +105,16 @@ At `1c85251`, all 37 then-open PR heads were ancestors, not approvals. Compare t
 Keep the handoff open for operator and analyst decisions. Data rights, feed controls and
 private-target approval remain separate.
 
+### Incremental ingestion (ROP-042)
+
+Start from the [queue handoff draft](https://github.com/Palapluem/RetentionOps/pull/78)
+at `74e1de4`. For [#79](https://github.com/Palapluem/RetentionOps/issues/79), review the
+batch and seal boundaries (`9b4e1f5`), sequence-gap checks (`a43f49f`), explicit paths
+and report contract (`4189a65`), then the [replay and cost probes](../evidence/ROP-042_2026-12-31.md)
+(`6341ea5`). All 38 then-open heads were ancestors at that checkpoint. Review the combined
+diff and human decisions separately. The next proposed drill concerns an isolated rebuild,
+not modifying a closed interval or advancing the live queue.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

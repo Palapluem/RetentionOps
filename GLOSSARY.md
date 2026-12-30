@@ -25,6 +25,14 @@ A missing renewal in such a batch does not establish churn.
 
 **Queue handoff**: A reference to a **published queue** and, optionally, the latest **delivery observation**. It identifies the evidence to review, not permission to act on it.
 
+### Incremental delivery
+
+**Availability batch**: All revisions the producer says first became usable after the previous **export watermark** and through the new one. The first batch covers the entire history through its watermark. A later batch can be empty.
+
+**Intake checkpoint**: The identity of an ordered chain of accepted **availability batches** for one source. It is not a model version or a **feed watermark**.
+
+**Sealed export**: The complete revision history assembled from an **intake checkpoint** and matched to the producer's full export for a particular **evaluation freeze**. It is not a decision to publish scores.
+
 ### Delivery monitoring
 
 **Coverage target**: The last calendar day a scheduled delivery must cover, set independently of what arrives.

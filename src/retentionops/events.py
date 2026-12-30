@@ -93,7 +93,8 @@ class Event(BaseModel):
         return self
 
 
-def _parse_event(line: str, line_number: int) -> Event:
+def parse_event(line: str, line_number: int) -> Event:
+    """Validate one synthetic JSONL record for both full and incremental intake."""
     if not line.strip():
         raise ValueError(f"Blank JSONL row at line {line_number}")
     try:
@@ -118,7 +119,7 @@ def _parsed_lines(path: Path, digest=None) -> Iterator[tuple[Event, str]]:
             for count, line in enumerate(handle, start=1):
                 if digest is not None:
                     digest.update(line.encode("utf-8"))
-                yield _parse_event(line, count), line
+                yield parse_event(line, count), line
             if not count:
                 raise ValueError("Empty event source")
     except (OSError, UnicodeDecodeError) as exc:
@@ -328,7 +329,7 @@ def _publish_immutable_release(
 _RELEASE_ID = re.compile(r"^(?P<source>[a-z][a-z0-9-]{0,39})-(?P<identity>[0-9a-f]{64})$")
 
 
-def _source_identity(source_id: str, checksum: str, complete_through: date) -> dict:
+def event_identity(source_id: str, checksum: str, complete_through: date) -> dict:
     return {
         "source_id": source_id,
         "sha256": checksum,
@@ -350,9 +351,14 @@ def _event_manifest(identity: dict, quality: dict) -> dict:
 
 
 def ingest_event_source(
-    source_path: Path, root: Path, source_id: str, complete_through: date
+    source_path: Path,
+    root: Path,
+    source_id: str,
+    complete_through: date,
+    *,
+    full_check: tuple[date, dict] | None = None,
 ) -> dict:
-    """Validate and atomically publish a content-addressed synthetic event release."""
+    """Publish staged bytes only after validation and any required full-export check."""
     if not SOURCE_ID.fullmatch(source_id):
         raise ValueError(
             "source-id must start with a lowercase letter and contain only a-z, 0-9, or hyphen"
@@ -371,10 +377,24 @@ def ingest_event_source(
             shutil.copyfile(source_path, staged_source)
         except OSError as exc:
             raise ValueError(f"Cannot stage event source: {exc}") from exc
-        _, quality, checksum = _scan_file(staged_source, complete_through)
-        identity = _source_identity(source_id, checksum, complete_through)
+        if full_check is None:
+            _, quality, checksum = _scan_file(staged_source, complete_through)
+        else:
+            freeze, supplied = full_check
+            observed, quality, checksum = _fingerprint_source(
+                staged_source, source_id, complete_through, freeze, full_source=True
+            )
+        identity = event_identity(source_id, checksum, complete_through)
         manifest = _event_manifest(identity, quality)
         release = event_root / manifest["source_release_id"]
+        if full_check is not None:
+            verify_export(observed, supplied, manifest["source_release_id"])
+            if release.is_symlink() or any(
+                file.is_symlink()
+                or (release.exists() and (not file.is_file() or file.stat().st_nlink != 1))
+                for file in (release / "events.jsonl", release / "manifest.json")
+            ):
+                raise ValueError("Invalid sealed release path")
         _publish_immutable_release(
             staged_release, release, manifest, {"events.jsonl": checksum}, "event source"
         )
@@ -403,7 +423,7 @@ def _release_input(root: Path, source_release_id: str) -> tuple[Path, dict, date
         complete_through = date.fromisoformat(manifest["complete_through"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Event source manifest has an invalid completeness watermark") from exc
-    identity = _source_identity(source_id, manifest.get("sha256"), complete_through)
+    identity = event_identity(source_id, manifest.get("sha256"), complete_through)
     if manifest.get("identity") != identity or canonical_hash(identity) != release_match.group(
         "identity"
     ):
@@ -720,15 +740,29 @@ def producer_receipt(
 ) -> dict:
     if not SOURCE_ID.fullmatch(source_id) or not path.is_file():
         raise ValueError("Expected a valid source ID and producer event file")
+    return _fingerprint_source(
+        path, source_id, complete_through, freeze, by_cutoff=by_cutoff, full_source=full_source
+    )[0]
+
+
+def _fingerprint_source(
+    path: Path,
+    source_id: str,
+    complete_through: date,
+    freeze: date,
+    *,
+    full_source: bool,
+    by_cutoff: bool = False,
+) -> tuple[dict, dict, str]:
     profiles = []
     export = ExportScan() if full_source else None
-    rows, _, _ = _scan_file(path, complete_through, freeze, profiles, export)
+    rows, quality, checksum = _scan_file(path, complete_through, freeze, profiles, export)
     if not rows:
         raise ValueError("No eligible subscription opportunities for activity receipt")
     windows = activity.receipt(
         profiles, source_id, complete_through, freeze, by_cutoff=by_cutoff or full_source
     )
-    return export.receipt(windows) if export is not None else windows
+    return (export.receipt(windows) if export is not None else windows), quality, checksum
 
 
 class _ReplayInputs(NamedTuple):

@@ -41,6 +41,12 @@ evidence, branch and PR before implementation.
 - [Verify delivery freshness independently and map the private pilot gates](https://github.com/Palapluem/RetentionOps/issues/71) — ROP-039A; [synthetic delivery rehearsal](evidence/ROP-039A_2026-12-29.md). This check has no authority over the active release.
 - [Decide quality actions, quarantine and release-pinned operator review](https://github.com/Palapluem/RetentionOps/issues/73) — ROP-039B; [local Data Quality Center rehearsal](evidence/ROP-039B_2026-12-29.md). Freshness and policy still need human review. No automated enforcement or external alerting.
 - [Trace the published queue and rehearse an operator-to-analyst handoff](https://github.com/Palapluem/RetentionOps/issues/77) — ROP-041; [local verification](evidence/ROP-041_2026-12-30.md) and [two-person UAT](HANDOFF_UAT.md). Human acceptance remains open.
+- [Ingest availability batches and reconcile Bronze, Silver and Gold](https://github.com/Palapluem/RetentionOps/issues/79) — ROP-042; [operator procedure](INCREMENTAL_INGESTION.md) and [full replay comparison](evidence/ROP-042_2026-12-31.md). No automatic training or historical rewrites.
+
+Proposed next: reconstruct a disputed interval in an isolated root, compare affected
+cutoffs, features, labels and ranked membership against a pinned baseline, and rehearse
+recovery. Never patch a closed interval in the active chain. Keep temporal dataset design,
+orchestration and monitoring as separately reviewed changes.
 
 The dependency chain starts with foundation → event features → local intake → model selection.
 The workspace branches from event features. Review the combined API, pipeline and storage

@@ -2,6 +2,7 @@
 
 | Risk | Current evidence/status | Mitigation / next action |
 |---|---|---|
+| Missing or altered older revisions behind a valid-looking latest batch | Normal appends inspect the receipt chain and new rows, not every prior payload. An entirely lost store looks new. | Retain original producer proofs and an independent head. [Verify, seal and recover separately](INCREMENTAL_INGESTION.md#stop-and-recover). Budget for both layers, journals and full staging. No forced rewinds. |
 | Sharing a different queue or treating an input match as approval | [Same full receipt, different release; same inputs, unresolved hold](evidence/ROP-041_2026-12-30.md). The two stores can change independently after a read. | Reopen both pins, verify the original files separately and escalate a hold. Do not reuse a stale link or infer authorization from a matching receipt. |
 | KKBox and other external use rights unknown | Blocked. No authenticated rights decision for this project. | [Review each purpose](SOURCE_READINESS.md) and require key separation, retention deadlines and verified deletion, including restored copies. No records before human sign-off. |
 | Forecasting earlier while keeping expiry-based grace | With a seven-day lead, [three deadlines precede maturity](evidence/ROP-040_2026-12-29.md#calendar-check). | Keep the simulator unchanged. Require a new schedule and preregistered splits before evaluating another question. |

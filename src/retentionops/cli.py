@@ -171,11 +171,94 @@ def _check_lineage(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     print(check.model_dump_json(indent=2))
 
 
+class _IncrementParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid increment options. See retentionops increment --help.\n")
+
+
+def _increment_path(value: str) -> Path:
+    # Path("") otherwise redirects an unset shell variable to the current directory.
+    if not value.strip():
+        raise argparse.ArgumentTypeError("Expected a nonempty path")
+    return Path(value)
+
+
+def _increment(argv: list[str]) -> None:
+    from .batches import batch_receipt, decode_receipt, read_proof
+    from .delivery import SOURCE_ID
+    from .increments import IncrementError, apply_batch, seal_chain, verify_chain
+    from .source_delivery import SourceDeliveryMismatch
+
+    parser = _IncrementParser(prog="retentionops increment", allow_abbrev=False)
+    actions = parser.add_subparsers(dest="action", required=True)
+    receipt = actions.add_parser(
+        "receipt", allow_abbrev=False, help="Fingerprint one original batch before transfer"
+    )
+    apply = actions.add_parser("apply", allow_abbrev=False, help="Append one batch atomically")
+    verify = actions.add_parser(
+        "verify", allow_abbrev=False, help="Audit the entire pinned chain read-only"
+    )
+    seal = actions.add_parser(
+        "seal", allow_abbrev=False, help="Verify and assemble a full event release"
+    )
+    for sub in (receipt, apply, verify, seal):
+        sub.add_argument("--source-id", required=True, action=_ScopeValue)
+    for sub in (receipt, apply):
+        sub.add_argument("--input", type=_increment_path, required=True, action=_ScopeValue)
+    for sub in (apply, verify, seal):
+        sub.add_argument("--root", type=_increment_path, required=True, action=_ScopeValue)
+    for sub in (verify, seal):
+        sub.add_argument("--checkpoint", required=True, action=_ScopeValue)
+    seal.add_argument("--source-receipt", type=_increment_path, required=True, action=_ScopeValue)
+    seal.add_argument("--as-of", type=_day, required=True, action=_ScopeValue)
+    apply.add_argument("--batch-receipt", type=_increment_path, required=True, action=_ScopeValue)
+    receipt.add_argument("--complete-through", type=_day, required=True, action=_ScopeValue)
+    start = receipt.add_mutually_exclusive_group(required=True)
+    start.add_argument("--first", action="count", default=0)
+    start.add_argument("--previous-receipt", type=_increment_path, action=_ScopeValue)
+    args = parser.parse_args(argv)
+    if (
+        getattr(args, "repeated_scope", False)
+        or getattr(args, "first", 0) > 1
+        or not SOURCE_ID.fullmatch(args.source_id)
+        or (hasattr(args, "checkpoint") and not re.fullmatch("[a-f0-9]{64}", args.checkpoint))
+    ):
+        parser.error("Invalid or repeated scope")
+    try:
+        if args.action == "seal":
+            report = seal_chain(
+                args.root, args.source_id, args.checkpoint, args.as_of, args.source_receipt
+            )
+        elif args.action == "verify":
+            report = verify_chain(args.root, args.source_id, args.checkpoint)
+        elif args.action == "apply":
+            report = apply_batch(args.root, args.source_id, args.input, args.batch_receipt)
+        else:
+            previous = (
+                decode_receipt(read_proof(args.previous_receipt)) if args.previous_receipt else None
+            )
+            report = batch_receipt(args.input, args.source_id, args.complete_through, previous)
+    except IncrementError as exc:
+        parser.exit(1, f"{exc}\n")
+    except SourceDeliveryMismatch:
+        parser.exit(1, "Cannot match the full producer receipt. Check the export and freeze.\n")
+    except sqlite3.IntegrityError:
+        parser.exit(1, "Cannot append revision. Check duplicate keys and stored history.\n")
+    except (ValueError, OSError, RuntimeError, TypeError, KeyError, OverflowError, sqlite3.Error):
+        parser.exit(1, f"Increment {args.action} failed. Check inputs and local storage.\n")
+    print(report.model_dump_json(indent=2))
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["increment"]:
+        return _increment(sys.argv[2:])
     parser = (
         _LineageParser(allow_abbrev=False)
         if "check-lineage" in sys.argv[1:]
-        else argparse.ArgumentParser(description="RetentionOps synthetic local pipeline")
+        else argparse.ArgumentParser(
+            description="RetentionOps synthetic local pipeline",
+            epilog="For availability batches see: retentionops increment --help",
+        )
     )
     parser.add_argument(
         "command",
@@ -342,7 +425,10 @@ def main() -> None:
                 destination = output.resolve()
                 reserved = [
                     root / "artifacts",
-                    *(root / "data" / name for name in ("events", "features", "raw", "staging")),
+                    *(
+                        root / "data" / name
+                        for name in ("events", "features", "raw", "staging", "increments")
+                    ),
                 ]
                 if any(destination.is_relative_to(directory.resolve()) for directory in reserved):
                     raise ValueError(

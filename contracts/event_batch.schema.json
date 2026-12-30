@@ -1,0 +1,112 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "event-batch-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_schema": {
+      "const": "subscription-events-v1",
+      "title": "Event Schema",
+      "type": "string"
+    },
+    "source_type": {
+      "const": "SYNTHETIC",
+      "title": "Source Type",
+      "type": "string"
+    },
+    "source_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "sequence": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "previous_checkpoint": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Previous Checkpoint"
+    },
+    "after": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "After"
+    },
+    "complete_through": {
+      "format": "date",
+      "title": "Complete Through",
+      "type": "string"
+    },
+    "revisions": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Revisions",
+      "type": "integer"
+    },
+    "new_events": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "New Events",
+      "type": "integer"
+    },
+    "tombstones": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Tombstones",
+      "type": "integer"
+    },
+    "raw_bytes": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Raw Bytes",
+      "type": "integer"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "checkpoint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Checkpoint",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_schema",
+    "source_type",
+    "source_id",
+    "sequence",
+    "previous_checkpoint",
+    "after",
+    "complete_through",
+    "revisions",
+    "new_events",
+    "tombstones",
+    "raw_bytes",
+    "sha256",
+    "checkpoint"
+  ],
+  "title": "BatchReceipt",
+  "type": "object"
+}

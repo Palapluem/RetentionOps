@@ -143,6 +143,20 @@ no new event release and does not alter the serving publication. This path does 
 to GCS or BigQuery. The separate cloud adapter is optional and not verified against a real
 GCP account; see [cloud ingestion](CLOUD_INGESTION.md).
 
+### Append an availability batch
+
+Use the [operator steps](INCREMENTAL_INGESTION.md#reproduce-the-operator-steps) in a private
+root. Save the original batch receipt and compare its checkpoint to the `apply` response.
+For a lost response retry only the exact current delivery. Stop on a fork or missing
+history. Never remove a journal, edit a watermark or replace an original receipt.
+[Recovery by failure type](INCREMENTAL_INGESTION.md#stop-and-recover) includes interrupted
+commits and lost stores. A pin applies to one source and one history, not a score release.
+
+A successful `seal` creates an event release, not a job in System or a quality observation.
+Use its exact release ID, the agreed freeze and the original full proof for `check-source`
+and `inspect-inputs`. Verify independent arrival and feed evidence. Only a separate, explicit
+`run-events` can train and change the active queue. Do not omit the proof for that step.
+
 ### Check a scheduled delivery
 
 Agree on the source, target, calendar and receipt deadline **before** inspecting the batch.
