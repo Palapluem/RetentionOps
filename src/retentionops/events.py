@@ -390,7 +390,8 @@ def ingest_event_source(
         if full_check is not None:
             verify_export(observed, supplied, manifest["source_release_id"])
             if release.is_symlink() or any(
-                file.is_symlink() or (file.exists() and file.stat().st_nlink != 1)
+                file.is_symlink()
+                or (release.exists() and (not file.is_file() or file.stat().st_nlink != 1))
                 for file in (release / "events.jsonl", release / "manifest.json")
             ):
                 raise ValueError("Invalid sealed release path")

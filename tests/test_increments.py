@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from retentionops import batches
 from retentionops.cli import main
 from retentionops.data import DEFAULT_AS_OF
 from retentionops.events import check_source_delivery, load_event_source, producer_receipt
@@ -167,6 +168,23 @@ def test_corruption_is_not_a_successful_retry_or_verification(landed, run, damag
     assert db.read_bytes() == before
 
 
+@pytest.mark.parametrize("layer", ["bronze", "silver"])
+def test_full_audit_rejects_rows_between_valid_sequences(landed, run, tmp_path, layer):
+    db, _, first, _ = landed
+    source = batch(tmp_path / "next", activity("more", available_at="2026-07-01"))
+    proof = receipt(run, source, "2026-07-01", first)
+    report = apply(run, source, proof)
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        if layer == "bronze":
+            conn.execute("INSERT INTO bronze VALUES (1.5,1,x'00')")
+        else:
+            conn.execute("""INSERT INTO silver SELECT 1.5, line, 'SYN-extra', revision,
+                customer_id, kind, occurred_at, available_at, deleted, record FROM silver WHERE seq=1""")
+    run("verify", "--checkpoint", report["checkpoint"], code=1)
+    apply(run, source, proof, code=1)
+
+
 def test_do_not_resurrect_a_lost_chain_as_a_first_batch(landed, run):
     db, source, proof, _ = landed
     with closing(sqlite3.connect(db)) as conn, conn:
@@ -201,6 +219,13 @@ def test_seal_is_full_proof_gated_deterministic_and_separate_from_publication(ru
     args = ("--checkpoint", accepted["checkpoint"], "--as-of", DEFAULT_AS_OF, "--source-receipt")
     assert "full producer receipt" in run("seal", *args, wrong, code=1)
     run("seal", *args, "private-sentinel", code=1)
+    partial = tmp_path / "partial"
+    partial.write_text(json.dumps(full["activity"]))
+    run("seal", *args, partial, code=1)
+    run("seal", *args, correct, "--activity-receipt", partial, code=2)
+    for invalid in ["2026-10-29", "2026-11-02", "2026-11-04"]:
+        run("seal", *args[:3], invalid, "--source-receipt", correct, code=1)
+    run("seal", "--checkpoint", "a" * 64, *args[2:], correct, code=1)
     assert not list((root / "data/events").glob("*"))
     report = run("seal", *args, correct)
     assert report["status"] == "sealed" and report["appended_revisions"] == 0
@@ -226,6 +251,16 @@ def test_seal_is_full_proof_gated_deterministic_and_separate_from_publication(ru
     assert not (root / "data/features").exists()
     assert [p.name for p in (root / "data/events").iterdir()] == [release]
     stored = root / "data/events" / release / "events.jsonl"
+    original_bytes = stored.read_bytes()
+    stored.unlink()
+    stored.symlink_to(source)
+    run("seal", *args, correct, code=1)
+    assert stored.is_symlink()
+    stored.unlink()
+    stored.write_bytes(original_bytes)
+    os.link(stored, tmp_path / "alias")
+    run("seal", *args, correct, code=1)
+    (tmp_path / "alias").unlink()
     stored.write_bytes(b"private-sentinel")
     run("seal", *args, correct, code=1)
     assert stored.read_bytes() == b"private-sentinel"
@@ -453,6 +488,50 @@ def test_same_day_multiple_revisions_and_two_isolated_sources(run, tmp_path):
     run("verify", "--checkpoint", other["checkpoint"], code=1)
     assert run("verify", "--checkpoint", first["checkpoint"])["logical_events"] == 1
     assert run("verify", "--checkpoint", other["checkpoint"], source="separate")["tombstones"] == 1
+
+
+def test_append_parses_only_the_delta_but_verify_rechecks_every_line(run, tmp_path, monkeypatch):
+    raw = batch(tmp_path / "first", *(activity(str(i)) for i in range(100)))
+    first = receipt(run, raw)
+    apply(run, raw, first)
+    delta = batch(tmp_path / "add", activity("4", revision=2, available_at="2026-07-01"))
+    second = receipt(run, delta, "2026-07-01", first)
+    calls = []
+    parse = batches.parse_event
+
+    def count(line, number):
+        calls.append(number)
+        return parse(line, number)
+
+    monkeypatch.setattr(batches, "parse_event", count)
+    result = apply(run, delta, second)
+    assert calls == [1] and result["revisions"] == 101
+    calls.clear()
+    assert apply(run, delta, second)["status"] == "reused"
+    assert calls == [1, 1]  # delivery, then persisted head
+    calls.clear()
+    run("verify", "--checkpoint", result["checkpoint"])
+    assert len(calls) == 101
+
+
+def test_precommit_interruption_leaves_no_partial_batch(landed, run, tmp_path, monkeypatch):
+    db, _, first, report = landed
+    source = batch(tmp_path / "new", activity("more", available_at="2026-07-01"))
+    proof = receipt(run, source, "2026-07-02", first)
+    before = db.read_bytes()
+    parse = batches.parse_event
+
+    def replace_input(line, number):
+        source.rename(tmp_path / "old")
+        source.write_text(line)
+        return parse(line, number)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(batches, "parse_event", replace_input)
+        apply(run, source, proof, code=1)
+    assert db.read_bytes() == before
+    assert run("verify", "--checkpoint", report["checkpoint"])["revisions"] == 1
+    assert apply(run, source, proof)["appended_revisions"] == 1
 
 
 def test_reserved_output_does_not_enter_the_increment_store(tmp_path, monkeypatch, capsys):

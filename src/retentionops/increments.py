@@ -153,10 +153,15 @@ def _chain(conn: sqlite3.Connection, source_id: str) -> list[BatchReceipt]:
         ):
             raise IncrementError("Broken intake checkpoint. Reconcile the original receipts.")
         chain.append(item)
-    # Indexed range probes catch orphaned batches without reading prior payloads.
+    # INTEGER affinity alone permits 1.5. Probe both ends and the gaps between
+    # receipts via the (seq, line) indexes, without scanning historical payloads.
     for table in ("bronze", "silver"):
         if conn.execute(
-            f"SELECT 1 FROM {table} WHERE seq < 1 OR seq > ? LIMIT 1", (len(chain),)
+            f"""SELECT 1 FROM {table} WHERE seq < 1 OR seq > ?
+                UNION ALL SELECT 1 FROM batches b WHERE EXISTS (
+                    SELECT 1 FROM {table} t WHERE t.seq > b.seq AND t.seq < b.seq + 1
+                ) LIMIT 1""",
+            (len(chain),),
         ).fetchone():
             raise ValueError("Unlinked batch rows")
     return chain
