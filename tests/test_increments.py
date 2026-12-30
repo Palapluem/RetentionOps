@@ -12,8 +12,13 @@ import pytest
 
 from retentionops import batches
 from retentionops.cli import main
-from retentionops.data import DEFAULT_AS_OF
-from retentionops.events import check_source_delivery, load_event_source, producer_receipt
+from retentionops.data import DEFAULT_AS_OF, LabelEmbargoError
+from retentionops.events import (
+    check_source_delivery,
+    inspect_inputs,
+    load_event_source,
+    producer_receipt,
+)
 from retentionops.increments import IncrementReport
 
 
@@ -237,6 +242,8 @@ def test_seal_is_full_proof_gated_deterministic_and_separate_from_publication(ru
     assert checked["receipt_sha256"] == report["sealed"]["receipt_sha256"]
     assert IncrementReport.model_validate_json(json.dumps(report)).status == "sealed"
     for invalid in [
+        {k: v for k, v in report.items() if k != "schema_version"},
+        {k: v for k, v in accepted.items() if k != "sealed"},
         dict(report, sealed=None),
         dict(report, source_id="changed"),
         dict(report, complete_through="2026-09-30"),
@@ -336,6 +343,32 @@ def test_transfer_damage_fork_and_stale_checks_do_not_rewind(landed, run, tmp_pa
 def test_operator_scope_is_explicit_not_abbreviated_or_repeated(run, tmp_path, flags):
     run("verify", *flags, code=2)
     assert not (tmp_path / "demo").exists()
+
+
+def test_empty_root_does_not_silently_target_the_working_directory(run, tmp_path, monkeypatch):
+    original = batch(tmp_path / "first", activity())
+    proof = receipt(run, original)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "retentionops",
+            "increment",
+            "apply",
+            "--source-id",
+            "exercise",
+            "--root",
+            "",
+            "--input",
+            str(original),
+            "--batch-receipt",
+            str(proof),
+        ],
+    )
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2 and not (tmp_path / "data").exists()
 
 
 def test_invalid_initial_batch_never_establishes_a_checkpoint(run, tmp_path):
@@ -468,6 +501,56 @@ def test_store_and_input_aliases_are_not_used(landed, run, tmp_path, link):
     apply(run, source, proof, code=1)
     if link != "input":
         run("verify", "--checkpoint", report["checkpoint"], code=1)
+
+
+def test_batch_boundaries_do_not_change_the_export_or_excuse_a_late_label(run, tmp_path):
+    plan = activity(
+        "plan",
+        kind="subscription",
+        expiry_date="2026-06-30",
+        started_at="2026-06-01",
+        monthly_fee=199,
+        auto_renew=1,
+    )
+    renewal = activity("paid", "2026-07-01", kind="renewal", expiry_date="2026-06-30")
+    late = dict(renewal, revision=2, available_at="2026-08-01", deleted=True)
+    original = batch(tmp_path / "producer", late, renewal, plan)
+    proof = tmp_path / "full"
+    proof.write_text(
+        json.dumps(
+            producer_receipt(original, "exercise", DEFAULT_AS_OF, DEFAULT_AS_OF, full_source=True)
+        )
+    )
+    first = batch(tmp_path / "early", plan, renewal)
+    july = receipt(run, first, "2026-07-31")
+    final = batch(tmp_path / "final", late)
+    end = receipt(run, final, str(DEFAULT_AS_OF), july)
+    combined = receipt(run, original, str(DEFAULT_AS_OF))
+    root = tmp_path / "demo"
+
+    def seal(head):
+        return run(
+            "seal",
+            "--checkpoint",
+            head["checkpoint"],
+            "--as-of",
+            DEFAULT_AS_OF,
+            "--source-receipt",
+            proof,
+        )["sealed"]
+
+    single = apply(run, original, combined)
+    expected = seal(single)
+    # Simulate a second fresh root, preserving the original chain and release.
+    root.rename(tmp_path / "one-batch")
+    apply(run, first, july)
+    multi = apply(run, final, end)
+    assert multi["checkpoint"] != single["checkpoint"] and seal(multi) == expected
+    release = expected["source_release_id"]
+    assert check_source_delivery(root, release, DEFAULT_AS_OF, proof)["delivery"] == "matched"
+    with pytest.raises(LabelEmbargoError, match="2026-07-31"):
+        inspect_inputs(root, release, DEFAULT_AS_OF, source_receipt=proof)
+    assert not (root / "data/features").exists() and not (root / "artifacts").exists()
 
 
 def test_same_day_multiple_revisions_and_two_isolated_sources(run, tmp_path):

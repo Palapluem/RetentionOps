@@ -50,9 +50,12 @@ class SealedSource(Evidence):
     evaluation_freeze: date
 
 
+Status = Literal["applied", "reused", "verified", "sealed"]
+
+
 class IncrementReport(Evidence):
-    schema_version: Literal["increment-report-v1"] = "increment-report-v1"
-    status: Literal["applied", "reused", "verified", "sealed"]
+    schema_version: Literal["increment-report-v1"]
+    status: Status
     source_id: Source
     checkpoint: Digest
     complete_through: date
@@ -61,7 +64,7 @@ class IncrementReport(Evidence):
     logical_events: Count
     tombstones: Count
     appended_revisions: Count
-    sealed: SealedSource | None = None
+    sealed: SealedSource | None
 
     @model_validator(mode="after")
     def reconcile(self):
@@ -84,9 +87,19 @@ class IncrementReport(Evidence):
         return self
 
 
-def _summary(chain: list[BatchReceipt]) -> dict:
+def _report(
+    chain: list[BatchReceipt],
+    status: Status,
+    *,
+    appended: int = 0,
+    sealed: SealedSource | None = None,
+) -> IncrementReport:
     head = chain[-1]
-    return dict(
+    return IncrementReport(
+        schema_version="increment-report-v1",
+        status=status,
+        appended_revisions=appended,
+        sealed=sealed,
         source_id=head.source_id,
         checkpoint=head.checkpoint,
         complete_through=head.complete_through,
@@ -246,7 +259,7 @@ def _verified(
 
 def verify_chain(root: Path, source_id: str, checkpoint: str) -> IncrementReport:
     with _verified(root, source_id, checkpoint) as (_, chain):
-        return IncrementReport(status="verified", appended_revisions=0, **_summary(chain))
+        return _report(chain, "verified")
 
 
 def seal_chain(
@@ -274,9 +287,7 @@ def seal_chain(
             receipt_sha256=canonical_hash(proof),
             evaluation_freeze=freeze,
         )
-        return IncrementReport(
-            status="sealed", appended_revisions=0, sealed=sealed, **_summary(chain)
-        )
+        return _report(chain, "sealed", sealed=sealed)
 
 
 def apply_batch(root: Path, source_id: str, path: Path, proof: Path) -> IncrementReport:
@@ -319,8 +330,8 @@ def apply_batch(root: Path, source_id: str, path: Path, proof: Path) -> Incremen
             chain.append(supplied)
         if conn.total_changes - before != (0 if retry else 1 + 2 * actual.revisions):
             raise ValueError("Unexpected incremental writes")
-        return IncrementReport(
-            status="reused" if retry else "applied",
-            appended_revisions=0 if retry else actual.revisions,
-            **_summary(chain),
+        return (
+            _report(chain, "reused")
+            if retry
+            else _report(chain, "applied", appended=actual.revisions)
         )

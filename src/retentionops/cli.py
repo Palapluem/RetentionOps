@@ -176,6 +176,13 @@ class _IncrementParser(argparse.ArgumentParser):
         self.exit(2, "Invalid increment options. See retentionops increment --help.\n")
 
 
+def _increment_path(value: str) -> Path:
+    # Path("") otherwise redirects an unset shell variable to the current directory.
+    if not value.strip():
+        raise argparse.ArgumentTypeError("Expected a nonempty path")
+    return Path(value)
+
+
 def _increment(argv: list[str]) -> None:
     from .batches import batch_receipt, decode_receipt, read_proof
     from .delivery import SOURCE_ID
@@ -197,18 +204,18 @@ def _increment(argv: list[str]) -> None:
     for sub in (receipt, apply, verify, seal):
         sub.add_argument("--source-id", required=True, action=_ScopeValue)
     for sub in (receipt, apply):
-        sub.add_argument("--input", type=Path, required=True, action=_ScopeValue)
+        sub.add_argument("--input", type=_increment_path, required=True, action=_ScopeValue)
     for sub in (apply, verify, seal):
-        sub.add_argument("--root", type=Path, required=True, action=_ScopeValue)
+        sub.add_argument("--root", type=_increment_path, required=True, action=_ScopeValue)
     for sub in (verify, seal):
         sub.add_argument("--checkpoint", required=True, action=_ScopeValue)
-    seal.add_argument("--source-receipt", type=Path, required=True, action=_ScopeValue)
+    seal.add_argument("--source-receipt", type=_increment_path, required=True, action=_ScopeValue)
     seal.add_argument("--as-of", type=_day, required=True, action=_ScopeValue)
-    apply.add_argument("--batch-receipt", type=Path, required=True, action=_ScopeValue)
+    apply.add_argument("--batch-receipt", type=_increment_path, required=True, action=_ScopeValue)
     receipt.add_argument("--complete-through", type=_day, required=True, action=_ScopeValue)
     start = receipt.add_mutually_exclusive_group(required=True)
     start.add_argument("--first", action="count", default=0)
-    start.add_argument("--previous-receipt", type=Path, action=_ScopeValue)
+    start.add_argument("--previous-receipt", type=_increment_path, action=_ScopeValue)
     args = parser.parse_args(argv)
     if (
         getattr(args, "repeated_scope", False)

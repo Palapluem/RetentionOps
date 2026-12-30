@@ -38,7 +38,6 @@
   "properties": {
     "schema_version": {
       "const": "increment-report-v1",
-      "default": "increment-report-v1",
       "title": "Schema Version",
       "type": "string"
     },
@@ -105,11 +104,11 @@
         {
           "type": "null"
         }
-      ],
-      "default": null
+      ]
     }
   },
   "required": [
+    "schema_version",
     "status",
     "source_id",
     "checkpoint",
@@ -118,7 +117,8 @@
     "revisions",
     "logical_events",
     "tombstones",
-    "appended_revisions"
+    "appended_revisions",
+    "sealed"
   ],
   "title": "IncrementReport",
   "type": "object"
