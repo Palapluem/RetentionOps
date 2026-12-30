@@ -4,10 +4,12 @@ import json
 from pathlib import Path
 
 from retentionops.api import create_app
+from retentionops.batches import BatchReceipt
 from retentionops.data import Snapshot
 from retentionops.drift import InputInspection, policy
 from retentionops.events import Event
 from retentionops.freshness import FeedStatus, FreshnessReport
+from retentionops.increments import IncrementReport
 from retentionops.lineage import ReleaseLineage
 from retentionops.lineage_check import LocalLineageCheck
 from retentionops.quality import HIGH_FEE, HIGH_PAYMENTS, POLICY, RULES, RecordedReview
@@ -83,6 +85,8 @@ def main():
         ("openapi.json", openapi),
         ("synthetic_snapshot.schema.json", Snapshot.model_json_schema()),
         ("subscription_event.schema.json", Event.model_json_schema()),
+        ("event_batch.schema.json", BatchReceipt.model_json_schema()),
+        ("increment_report.schema.json", IncrementReport.model_json_schema()),
         ("input_inspection.schema.json", InputInspection.model_json_schema()),
         ("feed_status.schema.json", FeedStatus.model_json_schema()),
         ("source_freshness.schema.json", FreshnessReport.model_json_schema()),

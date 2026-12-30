@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "SealedSource": {
+      "additionalProperties": false,
+      "properties": {
+        "source_release_id": {
+          "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+          "title": "Source Release Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "receipt_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Receipt Sha256",
+          "type": "string"
+        },
+        "evaluation_freeze": {
+          "format": "date",
+          "title": "Evaluation Freeze",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_release_id",
+        "sha256",
+        "receipt_sha256",
+        "evaluation_freeze"
+      ],
+      "title": "SealedSource",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "increment-report-v1",
+      "default": "increment-report-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "applied",
+        "reused",
+        "verified",
+        "sealed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "source_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "checkpoint": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Checkpoint",
+      "type": "string"
+    },
+    "complete_through": {
+      "format": "date",
+      "title": "Complete Through",
+      "type": "string"
+    },
+    "batches": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Batches",
+      "type": "integer"
+    },
+    "revisions": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Revisions",
+      "type": "integer"
+    },
+    "logical_events": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Logical Events",
+      "type": "integer"
+    },
+    "tombstones": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Tombstones",
+      "type": "integer"
+    },
+    "appended_revisions": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Appended Revisions",
+      "type": "integer"
+    },
+    "sealed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SealedSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "status",
+    "source_id",
+    "checkpoint",
+    "complete_through",
+    "batches",
+    "revisions",
+    "logical_events",
+    "tombstones",
+    "appended_revisions"
+  ],
+  "title": "IncrementReport",
+  "type": "object"
+}
