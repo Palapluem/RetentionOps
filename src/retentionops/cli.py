@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -128,6 +129,37 @@ def _freshness(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Non
         parser.exit(3 if result.state == "pending" else 4)
 
 
+def _check_lineage(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    from .integrity import MODEL_PATTERN
+    from .lineage_check import LineageError, check_lineage
+
+    allowed = {"command", "root", "model_version", "source_receipt", "activity_receipt"}
+    if (
+        not re.fullmatch(MODEL_PATTERN, args.model_version or "")
+        or args.repeated_scope
+        or args.no_delivery
+        or args.by_cutoff
+        or any(
+            v is not None
+            for k, v in vars(args).items()
+            if k not in allowed | {"repeated_scope", "no_delivery", "by_cutoff"}
+        )
+    ):
+        parser.error(
+            "check-lineage requires one --model-version, optional --root and the published receipt scope only"
+        )
+    try:
+        check = check_lineage(
+            args.root,
+            args.model_version,
+            source_receipt=args.source_receipt,
+            activity_receipt=args.activity_receipt,
+        )
+    except LineageError as exc:
+        parser.exit(1, f"{exc}\n")
+    print(check.model_dump_json(indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="RetentionOps synthetic local pipeline")
     parser.add_argument(
@@ -145,6 +177,7 @@ def main() -> None:
             "check-freshness",
             "record-quality",
             "inspect-inputs",
+            "check-lineage",
             "releases",
             "restore-release",
             "publish-gcp",
@@ -194,20 +227,25 @@ def main() -> None:
     )
     receipts = parser.add_mutually_exclusive_group()
     receipts.add_argument(
-        "--activity-receipt", type=Path, help="Required for check-activity; optional for run-events"
+        "--activity-receipt",
+        type=Path,
+        action=_ScopeValue,
+        help="Activity proof for check-activity, check-lineage or run-events",
     )
     receipts.add_argument(
         "--source-receipt",
         type=Path,
         action=_ScopeValue,
-        help="Full producer receipt for check-source, inspect-inputs, record-quality or run-events",
+        help="Full producer receipt for check-source, check-lineage, inspect-inputs, record-quality or run-events",
     )
     parser.add_argument(
         "--by-cutoff",
         action="store_true",
         help="Produce a v2 activity receipt with cutoff diagnostics",
     )
-    parser.add_argument("--model-version", help="Exact verified model version to restore")
+    parser.add_argument(
+        "--model-version", action=_ScopeValue, help="Exact model version to check or restore"
+    )
     parser.add_argument("--expected-active", help="Current model version from releases")
     parser.add_argument("--bucket", help="Existing private GCS bucket")
     parser.add_argument("--table", help="Existing BigQuery project.dataset.table target")
@@ -218,6 +256,8 @@ def main() -> None:
     )
     args = parser.parse_args()
     args.root = args.root or Path(".")
+    if args.command == "check-lineage":
+        return _check_lineage(parser, args)
     if args.by_cutoff and args.command != "activity-receipt":
         parser.error("--by-cutoff requires activity-receipt")
     if args.activity_receipt is not None and args.command not in ("run-events", "check-activity"):

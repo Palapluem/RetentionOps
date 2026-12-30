@@ -9,6 +9,7 @@ from typing import Literal
 from . import serving
 from .data import sha256_file
 from .integrity import MODEL_PATTERN
+from .lineage import ReleaseLineage
 from .quality import QualityReview
 from .quality_log import recent_reviews
 from .serving import Contract, ModelStatus, RunInfo
@@ -37,6 +38,7 @@ class SystemStatus(Contract):
     scored_customers: int | None
     score_cutoff: date | None
     active_release: ModelStatus | None
+    release_lineage: ReleaseLineage | None
     quality_summary: serving.DataQualitySummary | None
     quality_reviews: list[QualityReview] | None
     model_artifact_state: Literal["not_published", "verified", "missing", "mismatch", "unavailable"]
@@ -66,6 +68,7 @@ def inspect_system(root: Path) -> SystemStatus:
     active = None
     overview = None
     quality_summary = None
+    lineage = None
     history = None
     path = root / "artifacts" / "serving.sqlite"
     if path.exists():
@@ -77,6 +80,7 @@ def inspect_system(root: Path) -> SystemStatus:
                     overview = release.overview
                     active = release.status
                     quality_summary = release.quality
+                    lineage = release.lineage
                     state = "ready"
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             state = "unavailable"
@@ -116,6 +120,7 @@ def inspect_system(root: Path) -> SystemStatus:
         scored_customers=overview.customers if overview else None,
         score_cutoff=overview.score_cutoff if overview else None,
         active_release=active,
+        release_lineage=lineage,
         quality_summary=quality_summary,
         quality_reviews=recent_reviews(root),
         model_artifact_state=(

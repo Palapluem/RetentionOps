@@ -112,12 +112,17 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
     monitor = InputMonitor() if "input_drift" in source else None
     digest = _PublicationDigest() if "publication_sha256" in identity else None
     version = (manifest["model_version"],)
+    previous_customer = None
+    distinct_customers = 0
     for stored in conn.execute(
         "SELECT customer_id, as_of_date, snapshot FROM feature_snapshots "
         "WHERE model_version=? ORDER BY customer_id, as_of_date",
         version,
     ):
         customer, cutoff, raw = stored
+        if customer != previous_customer:
+            distinct_customers += 1
+            previous_customer = customer
         if digest is not None:
             digest.add_row(stored)  # Original stored text, never a reserialized Snapshot.
         else:
@@ -175,6 +180,9 @@ def cohort_rows(conn: sqlite3.Connection, manifest: dict) -> list[CohortTotals]:
         ):
             raise ValueError("Published cohort counts or maturity disagree with the manifest")
 
+    # Some customers may lack a known subscription at every cutoff. Never invent extras.
+    if "events" in source and distinct_customers > source["quality"]["customers"]:
+        raise ValueError("More distinct feature customers than event customers")
     if sum(r.eligible for r in cohorts.values()) != source["rows"]:
         raise ValueError("Feature/source reconciliation failed")
     # Previous model identities recorded the two training months as one partition only.

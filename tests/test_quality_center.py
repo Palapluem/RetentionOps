@@ -609,8 +609,14 @@ def test_producer_correction_needs_its_own_receipt_and_survives_model_restore(pu
 
     new = run_event_source_pipeline(root, updated[1], source_receipt=updated[5])
     assert new["source"]["source_delivery"]["receipt_sha256"] == second["checks"]["receipt_sha256"]
+    both = {"model_version": new["model_version"], "quality_run": second["run_id"]}
+    trace = client.get(STATUS, params=both).json()["release_lineage"]
+    assert trace["event_release_id"] == updated[1] and trace["transport"] == "full"
+    assert trace["receipt_sha256"] == second["checks"]["receipt_sha256"]
+    assert client.get(STATUS, params={**both, "quality_run": first["run_id"]}).status_code == 409
     assert client.get(queue).status_code == 409
     restore_release(root, prior["model_version"], new["model_version"])
+    assert client.get(STATUS, params=both).status_code == 409
     assert client.get(queue).json()["risk"] == before
     status = client.get(STATUS, params={"quality_run": second["run_id"]}).json()
     assert status["quality_reviews"] == [second, first]

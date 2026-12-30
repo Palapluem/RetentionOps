@@ -11,6 +11,7 @@ from .data import CUTOFFS
 from .delivery import CutoffTotals, DeliveryDiagnostic
 from .drift import InputDrift
 from .integrity import ExposurePoint, ReleaseFacts, ReviewPoint, verify_release
+from .lineage import ReleaseLineage, published_lineage
 from .revisions import InputRevisions
 from .source_delivery import EVENT_SCHEMA, SourceDelivery, SourceDiagnostic, covers_windows
 
@@ -173,6 +174,7 @@ class Publication:
     cohorts: CohortPage
     status: ModelStatus
     quality: DataQualitySummary
+    lineage: ReleaseLineage | None
 
 
 def verified_publication(
@@ -186,6 +188,7 @@ def verified_publication(
         overview=summary,
         cohorts=cohorts,
         status=status,
+        lineage=published_lineage(manifest, facts),
         quality=_quality_summary(manifest, summary, cohorts, status, facts.review_curve),
     )
 

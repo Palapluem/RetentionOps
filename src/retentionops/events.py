@@ -844,7 +844,7 @@ def _checked(inputs: _ReplayInputs, source_release_id: str, freeze: date) -> dic
     }
 
 
-def _review_inputs(
+def review_inputs(
     root: Path,
     source_release_id: str,
     freeze: date,
@@ -866,7 +866,7 @@ def inspect_inputs(
     root: Path, source_release_id: str, freeze: date, *, source_receipt: Path | None = None
 ) -> dict:
     """Inspect an event release before staging. No job, model, or approval state."""
-    inputs, drift, revisions = _review_inputs(root, source_release_id, freeze, None, source_receipt)
+    inputs, drift, revisions = review_inputs(root, source_release_id, freeze, None, source_receipt)
     proof = inputs.source_delivery
     return InputInspection(
         source_release_id=source_release_id,
@@ -880,6 +880,43 @@ def inspect_inputs(
     ).model_dump(mode="json")
 
 
+def feature_manifest(inputs: _ReplayInputs, identity: dict, parquet_hash: str) -> dict:
+    return {
+        "feature_release_id": canonical_hash(identity),
+        "identity": identity,
+        "source_release_id": inputs.manifest["source_release_id"],
+        "source_sha256": inputs.manifest["sha256"],
+        "dataset_sha256": identity["dataset_sha256"],
+        "feature_parquet_sha256": parquet_hash,
+        "rows": len(inputs.snapshots),
+        "quality": inputs.quality,
+        "schema_version": "event-features-v1",
+        "source_type": "SYNTHETIC",
+    }
+
+
+def publication_source(
+    inputs: _ReplayInputs, drift: InputDrift, revisions: InputRevisions, raw: dict, features: dict
+) -> dict:
+    return {
+        **raw,
+        "events": inputs.manifest,
+        "input_drift": drift.model_dump(mode="json"),
+        "input_revisions": revisions.model_dump(mode="json"),
+        "activity": inputs.activity_summary,
+        **(
+            {"source_delivery": inputs.source_delivery}
+            if inputs.source_delivery is not None
+            else {}
+        ),
+        "activity_parquet_sha256": features["identity"]["activity_parquet_sha256"],
+        "quality": inputs.quality,
+        "feature_release_id": features["feature_release_id"],
+        "feature_parquet_sha256": features["feature_parquet_sha256"],
+        "feature_origin": "Event-derived point-in-time subscription aggregates",
+    }
+
+
 def prepare_features_from_release(
     root: Path,
     source_release_id: str,
@@ -891,10 +928,9 @@ def prepare_features_from_release(
     """Derive and atomically publish features from a previously ingested event release."""
     from .data import ingest_snapshots
 
-    inputs, drift, revisions = _review_inputs(
+    inputs, drift, revisions = review_inputs(
         root, source_release_id, freeze, activity_receipt, source_receipt
     )
-    event_manifest, snapshots, profiles, quality, activity_summary, delivery = inputs
     root = Path(root).resolve()
     staging_root = root / "data" / "staging"
     staging_root.mkdir(parents=True, exist_ok=True)
@@ -904,7 +940,7 @@ def prepare_features_from_release(
         with csv_path.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(Snapshot.model_fields))
             writer.writeheader()
-            writer.writerows(r.model_dump(mode="json") for r in snapshots)
+            writer.writerows(r.model_dump(mode="json") for r in inputs.snapshots)
         records, source_manifest = ingest_snapshots(csv_path, root, freeze)
         features_root = root / "data" / "features"
         features_root.mkdir(parents=True, exist_ok=True)
@@ -913,34 +949,22 @@ def prepare_features_from_release(
         parquet_hash = sha256_file(parquet)
         activity_file = staged / "activity.parquet"
         pl.DataFrame(
-            [p.record() for p in profiles], schema_overrides={"recent_change": pl.Float64}
+            [p.record() for p in inputs.profiles], schema_overrides={"recent_change": pl.Float64}
         ).write_parquet(activity_file)
         activity_hash = sha256_file(activity_file)
         feature_identity = {
             "activity_schema": activity.SCHEMA,
             "activity_implementation_sha256": sha256_file(Path(activity.__file__)),
             "activity_parquet_sha256": activity_hash,
-            "source_release_id": event_manifest["source_release_id"],
+            "source_release_id": inputs.manifest["source_release_id"],
             "dataset_sha256": source_manifest["dataset_sha256"],
             "freeze": str(freeze),
             "schema_version": "event-features-v1",
             "implementation_sha256": sha256_file(Path(__file__)),
             "polars_version": pl.__version__,
         }
-        feature_release_id = canonical_hash(feature_identity)
-        feature_release = features_root / feature_release_id
-        feature_manifest = {
-            "feature_release_id": feature_release_id,
-            "identity": feature_identity,
-            "source_release_id": event_manifest["source_release_id"],
-            "source_sha256": event_manifest["sha256"],
-            "dataset_sha256": source_manifest["dataset_sha256"],
-            "feature_parquet_sha256": parquet_hash,
-            "rows": len(records),
-            "quality": quality,
-            "schema_version": "event-features-v1",
-            "source_type": "SYNTHETIC",
-        }
+        features = feature_manifest(inputs, feature_identity, parquet_hash)
+        feature_release = features_root / features["feature_release_id"]
         staged_feature_release = staged / "feature-release"
         staged_feature_release.mkdir()
         parquet.rename(staged_feature_release / "features.parquet")
@@ -948,21 +972,8 @@ def prepare_features_from_release(
         _publish_immutable_release(
             staged_feature_release,
             feature_release,
-            feature_manifest,
+            features,
             {"features.parquet": parquet_hash, "activity.parquet": activity_hash},
             "feature",
         )
-    source_manifest = {
-        **source_manifest,
-        "events": event_manifest,
-        "input_drift": drift.model_dump(mode="json"),
-        "input_revisions": revisions.model_dump(mode="json"),
-        "activity": activity_summary,
-        **({"source_delivery": delivery} if delivery is not None else {}),
-        "activity_parquet_sha256": activity_hash,
-        "quality": quality,
-        "feature_release_id": feature_release_id,
-        "feature_parquet_sha256": parquet_hash,
-        "feature_origin": "Event-derived point-in-time subscription aggregates",
-    }
-    return records, source_manifest
+    return records, publication_source(inputs, drift, revisions, source_manifest, features)
