@@ -12,6 +12,12 @@ must establish access, purpose, cloud processing and redistribution restrictions
 Until recorded, KKBox intake and cloud transfer remain blocked. Do not substitute a static
 Telco snapshot and call it prospective 30-day subscription churn.
 
+The [incremental layers](INCREMENTAL_INGESTION.md#what-persists) have the same boundary.
+Bronze contains exact input bytes. Silver preserves identifiers and all revisions, including
+logical deletions. A tombstone does **not** erase historical copies. This local demonstration
+has no authorized retention window for external material. Neither the receipt format nor a
+successful reconstruction changes the source decision.
+
 ## Implemented synthetic schema
 
 Machine-readable schema: [synthetic_snapshot.schema.json](../contracts/synthetic_snapshot.schema.json).

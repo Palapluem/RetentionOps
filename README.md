@@ -172,6 +172,19 @@ This is optional local inference, not a production AI service. Generated observa
 advisory, use synthetic holdout metrics, and do not establish live performance, causation, or
 campaign ROI. See [local operations](docs/OPERATIONS.md) for enablement and failure behavior.
 
+## Receive only new revisions
+
+For a producer that can report first availability, [append one interval at a time](docs/INCREMENTAL_INGESTION.md).
+`retentionops increment apply` stores exact bytes and all revisions outside serving.
+`increment verify` audits the pinned history read-only. `increment seal` also requires the
+original full producer proof and emits an ordinary event release. None of these operations
+fits a model, schedules a run or changes a queue.
+
+Run `python scripts/rehearse_increments.py` in the [Python environment](#run-manually) for
+a disposable comparison. It explicitly trains both the full and seven-batch paths, checks
+[the ordered queue and restore](docs/evidence/ROP-042_2026-12-31.md), then removes its lab.
+Use a full file instead if the producer cannot guarantee complete availability intervals.
+
 ## Receive and replay a source in separate stages
 
 Run `retentionops events --customers 650` for the one-command synthetic demo; `retentionops all`

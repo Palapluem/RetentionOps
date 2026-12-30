@@ -4,6 +4,7 @@
 |---|---|
 | Source rights and renewal review | [Synthetic exercise](evidence/ROP-040_2026-12-29.md): separate unestablished purposes, 36 examples, revision visibility, control timing and the earlier forecast calendar. Human approval cannot be inferred from a test. |
 | Source generation/intake | Seeded byte determinism; strict JSONL/event contract; identity, hash, revision and watermark checks; idempotent replay; failed intake publishes no release; stage success/failure and event-row counts are observable |
+| Incremental delivery | `tests/test_increments.py`, `python scripts/rehearse_increments.py` and `python scripts/measure_increments.py --customers 5000`: byte preservation, revision chains, rollback, pinned audits, quiet days, independent full replay, ordered rank and [measured work](evidence/ROP-042_2026-12-31.md). |
 | Scheduled delivery | Independent day controls, explicit absence, late receipt, zero vs unknown, interleaved corrections, scoped evidence, invalid inputs, prior publication unchanged. [ROP-039A](evidence/ROP-039A_2026-12-29.md) |
 | Operator review | `tests/test_quality_center.py`, `apps/web/tests/quality-center.spec.ts` and `python scripts/rehearse_quality.py`: exact thresholds, conflicting histories, alert rollback, pinned reviews, corrected transfer and score restore. [ROP-039B](evidence/ROP-039B_2026-12-29.md) |
 | Time | Negative fixtures for future event/availability, immature label, each monthly deadline and one day late, including June inside the pooled train partition |

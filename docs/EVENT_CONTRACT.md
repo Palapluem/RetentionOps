@@ -54,6 +54,22 @@ The separate [optional cloud writer](CLOUD_INGESTION.md) rechecks the staged sou
 and typed manifest before uploading. Its tests use fake GCS and BigQuery clients. Real cloud
 execution, IAM changes and scheduling remain outside the approved local workflow.
 
+## Incremental availability intervals
+
+The [producer and operator contract](INCREMENTAL_INGESTION.md) is optional. It accepts
+only the same project-generated events. Each [batch proof](../contracts/event_batch.schema.json)
+links an inclusive `complete_through` to the prior checkpoint. After the nonempty initial
+history, select by **availability** in `(previous complete_through, complete_through]`.
+An old occurrence with a newly usable correction belongs to the new interval. A genuinely
+missed earlier revision is not a new arrival: stop, retain the prior chain and investigate.
+
+The [operator report](../contracts/increment_report.schema.json) separates appended rows
+from cumulative history. Only `sealed` identifies a materialized event release. It needs
+the producer's original full proof and freeze; an activity-only receipt is insufficient.
+The checkpoint distinguishes physical transfers. The release ID identifies the assembled
+bytes and source scope, not the batch partition or an approval. Recheck the full receipt
+for inspection and replay. All existing freshness, visibility and deadline rules still apply.
+
 ## Bitemporal feature rules
 
 Event key is `(event_id, revision)`; a logical ID retains customer and event kind across

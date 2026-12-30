@@ -17,7 +17,8 @@ and Next.js. Public demonstrations use generated synthetic accounts exclusively.
 
 | Capability | Current implementation | Release requirement |
 |---|---|---|
-| Source intake | Synthetic CSV and JSONL event intake, source identity, immutable hash/quality manifests, idempotent replay | Authorized source-specific GCS/BigQuery ingestion and reconciliation |
+| Source intake | Synthetic CSV, full JSONL and [incremental revision batches](INCREMENTAL_INGESTION.md), verified immutable releases and explicit replay | Authorized source-specific GCS/BigQuery ingestion and reconciliation |
+| Incremental recovery | Operator can retry the latest delivery, audit a checkpoint and seal without changing a published queue | Authenticated coverage, controlled retention and independently tested recovery on the approved target |
 | Features | Event-derived point-in-time features and mature synthetic renewal labels; legacy snapshot smoke path retained | Real-source event mapping, independent label/correction policy and production warehouse transforms |
 | Training | Logistic Regression, bounded histogram boosting comparison selected by validation AP, constant prior, 3 temporal cohorts | Comparison and promotion on authorized sources; reproducible cloud training |
 | Model lineage | Data/code/config/dependency/model hashes, four monthly populations and label deadlines, explicit read-only file replay | GCS versioned artifacts, reproducible cloud training |
