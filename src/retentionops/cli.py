@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -20,8 +21,18 @@ from .recovery import list_releases, restore_release
 from .runs import complete_source_stage, tracked_run
 
 
+class _LineageParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse's default errors include rejected values and unrecognized tokens.
+        self.exit(
+            2,
+            "Usage: check-lineage --model-version VERSION [--root ROOT] "
+            "[--source-receipt FILE | --activity-receipt FILE]. Use each option once.\n",
+        )
+
+
 class _ScopeValue(argparse.Action):
-    """Detect ambiguous freshness scopes without changing other commands' defaults."""
+    """Detect ambiguous scopes without changing other commands' defaults."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest) is not None:
@@ -161,7 +172,11 @@ def _check_lineage(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="RetentionOps synthetic local pipeline")
+    parser = (
+        _LineageParser(allow_abbrev=False)
+        if "check-lineage" in sys.argv[1:]
+        else argparse.ArgumentParser(description="RetentionOps synthetic local pipeline")
+    )
     parser.add_argument(
         "command",
         choices=[

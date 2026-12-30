@@ -232,6 +232,19 @@ def test_recheck_after_long_replay(publication, command, monkeypatch, change):
     assert ("stable inputs" if change == "swap" else "active publication recheck") in error
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ("--private-sentinel",),
+        ("--complete-through", "private-sentinel"),
+        ("--seed", "private-sentinel"),
+        ("--model-v", "synthetic-hgb-" + "1" * 64),
+    ],
+)
+def test_operator_usage_does_not_echo_values_or_accept_ambiguous_options(command, bad):
+    command(*bad, code=2)
+
+
 def test_missing_root_is_not_created(tmp_path, command):
     command("--model-version", "synthetic-hgb-" + "f" * 64, code=1)
     assert not list(tmp_path.iterdir())
