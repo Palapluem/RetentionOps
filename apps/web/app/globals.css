@@ -957,6 +957,101 @@ footer {
     padding-inline: 4px;
   }
 }
+/* Keep cutoffs and label clocks together, including at narrow widths. */
+.queue-trace {
+  overflow-wrap: anywhere;
+}
+.trace-table :where(th, td):not(:first-child) {
+  text-align: right;
+}
+.trace-table :where(td:last-child) {
+  font-weight: 600;
+}
+.queue-trace :where(small) {
+  font-weight: 450;
+  color: var(--muted);
+}
+.queue-trace :where([data-partition="test"]) {
+  background: var(--wash);
+}
+.trace-total,
+.handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin: 14px 0 8px;
+  font-size: 14px;
+}
+.handoff {
+  justify-content: start;
+}
+.queue-trace :where(details) {
+  margin-top: 16px;
+}
+.trace-match {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 4px 20px;
+  padding-block: 16px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.trace-match :where(.caption) {
+  grid-column: 2;
+}
+.delivery-action + .caption {
+  margin-top: 14px;
+}
+.trace-months {
+  display: none;
+}
+@media (max-width: 1024px) {
+  .trace-table {
+    display: none;
+  }
+  .trace-months {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 22px;
+    list-style: none;
+    padding: 0;
+  }
+  .trace-months > li {
+    padding: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .trace-months :where(dl) {
+    margin-top: 8px;
+    font-size: 14px;
+  }
+  .trace-months :where(dl) > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+  }
+  .trace-months :where(dt) {
+    color: var(--muted);
+  }
+  .trace-months :where(dd) {
+    text-align: right;
+    font-weight: 550;
+  }
+  .trace-match {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trace-match :where(.caption) {
+    grid-column: 1;
+  }
+}
+@media (max-width: 640px) {
+  .trace-months {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 /* An observation is a dated receipt, separate from the publication below it. */
 .quality-center,
 .delivery-notice {

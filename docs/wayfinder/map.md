@@ -96,6 +96,15 @@ can proceed independently of integration and cloud planning. Start with the
 Compare the [synthetic answers and timing](../evidence/ROP-040_2026-12-29.md) only after
 independent assessment. Leave the decision open until the responsible humans respond.
 
+### Trace the published queue (ROP-041)
+
+Review [the source-readiness draft](https://github.com/Palapluem/RetentionOps/pull/76)
+at `748afd5` before the [queue handoff](https://github.com/Palapluem/RetentionOps/issues/77).
+At `1c85251`, all 37 then-open PR heads were ancestors, not approvals. Compare the
+[synthetic verification](../evidence/ROP-041_2026-12-30.md) with the [two-person exercise](../HANDOFF_UAT.md).
+Keep the handoff open for operator and analyst decisions. Data rights, feed controls and
+private-target approval remain separate.
+
 ## Destination
 
 Receive a versioned synthetic event source, validate and replay it through point-in-time

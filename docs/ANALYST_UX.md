@@ -133,6 +133,33 @@ Use **Observation references** for the exact source release, policy and run. On 
 [small screen](evidence/rop-039b-mobile.png), Tab moves from the selector to the feed
 table and disclosure. Changes use the existing response. No check runs from the browser.
 
+## Trace the published queue
+
+In System, choose a capacity, then read [Published queue](evidence/rop-041-trace.png).
+Each month starts with the same export population. An exclusion means no qualifying
+subscription was known at that cutoff, not churn. The last label can arrive on the
+inclusive deadline. Only the shaded **test** row supplies scores. On [narrow screens](evidence/rop-041-mobile.png)
+each month lists its own numbers and dates. Expand **Feature release and local file check**
+for exact references and the operator command. The browser never reads these files.
+
+- **Pin this queue** shares the active model and capacity. **Open top …** opens Risk for
+  that model. The capacity is `depth` on System, `top_pct` in Risk. Without a depth the
+  default is 10%. A pinned depth must be one canonical multiple of five from 5 to 100.
+- **Trace this queue** moves focus from the selected observation to those months. A
+  [different raw release](evidence/rop-041-other.png) may share a normalized full receipt.
+  Compare the release, freeze and receipt separately. A [hold](evidence/rop-041-held.png)
+  still needs a feed owner even when all three match.
+- **Pin queue and observation** is available only for the latest verified observation and
+  a verified event trace. Share the resulting URL. Changing the history selector is local;
+  it cannot turn an earlier observation into the latest. Risk keeps the model pin, not a
+  live watch on delivery status. Reopen the combined link before making a decision.
+- **Check the queue handoff** means stop. Reopen System, compare both references and
+  choose a new link deliberately. No automatic replacement. A missing trace on an older
+  release is different from zero exclusions. A contradictory trace cannot be shared; the
+  chart remains available only if its own ranked counts reconcile.
+
+[Practice the handoff](HANDOFF_UAT.md) without contacting a subscriber.
+
 ## Evidence and exceptions
 
 System uses its own read so it can show a failed first attempt without any active model.

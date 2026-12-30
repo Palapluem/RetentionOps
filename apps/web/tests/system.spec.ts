@@ -59,7 +59,9 @@ test("home shows the actual local system release and source boundary", async ({
   await expect(page.getByText(actual.active_release.model_version, { exact: true })).toBeVisible();
   await page.getByText("Source & artifact evidence", { exact: true }).click();
   await expect(
-    page.getByText(actual.active_release.event_release_id, { exact: true }),
+    page.locator("#release-evidence").getByText(actual.active_release.event_release_id, {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.getByText(actual.active_release.model_sha256, { exact: true })).toBeVisible();
   expect(actual.active_release.publication_sha256).toMatch(/^[0-9a-f]{64}$/);

@@ -38,6 +38,8 @@ jobs:
       - run: python -m pip check
       - run: python -I scripts/check_python_inventory.py requirements.lock requirements-cloud.lock --project pyproject.toml
       - run: bash scripts/local_smoke.sh
+      - name: Rehearse a pinned operator-to-analyst handoff and recover the exact queue
+        run: python scripts/rehearse_handoff.py
       - name: Verify concurrent workspace pages over loopback
         run: python scripts/measure_concurrency.py --customers 650 --readers 4 --rounds 2
       - name: Verify generated wire contracts
@@ -67,6 +69,8 @@ jobs:
           risk = get('/api/v1/risk?limit=5')
           assert status['publication_state'] == 'ready'
           assert status['quality_summary']['source_kind'] == 'event_derived'
+          assert status['release_lineage']['scored_rows'] == risk['total']
+          assert status['release_lineage']['transport'] == 'not_checked'
           assert get('/ready')['model_version'] == status['active_release']['model_version'] == risk['model_version']
           assert risk['total'] == status['scored_customers'] and len(risk['items']) == 5
           PY
@@ -212,6 +216,11 @@ jobs:
               preview = run('inspect-inputs', *good)
               assert preview['receipt_sha256'] == checked['receipt_sha256']
               published = run('run-events', *good)
+              pin = ('check-lineage', '--model-version', published['model_version'])
+              assert b'receipt' in run(*pin, expected=1)
+              trace = run(*pin, '--source-receipt', receipt)['lineage']
+              assert trace['event_release_id'] == good[1] and trace['transport'] == 'full'
+              assert trace['receipt_sha256'] == checked['receipt_sha256']
               assert preview['input_drift'] == published['source']['input_drift']
               assert 'input_revisions' not in checked
               assert preview['input_revisions'] == published['source']['input_revisions']
@@ -278,6 +287,12 @@ jobs:
           assert system['active_release']['model_version'] == status['model_version']
           with urllib.request.urlopen(path + '?quality_run=' + review['run_id'], timeout=10) as response:
               assert json.load(response)['quality_reviews'] == [review]
+          pinned = path + '?model_version=' + status['model_version'] + '&quality_run=' + review['run_id']
+          with urllib.request.urlopen(pinned, timeout=10) as response:
+              handoff = json.load(response)
+              assert handoff['quality_reviews'] == [review]
+              assert handoff['release_lineage']['event_release_id'] == status['event_release_id']
+              assert handoff['release_lineage']['event_release_id'] != review['quarantine_ref']
           assert [row['feed'] for row in diagnostic['differences']] == ['renewal'] and not diagnostic['cutoffs']
           assert workspace['risk']['model_version'] == published['model_version'] == status['model_version']
           assert workspace['risk']['total'] == 150

@@ -74,6 +74,12 @@ axe, and zero new AI or external calls.
 A failed candidate must not replace the active queue. An invalid active release must not
 serve old scores under a new label.
 
+Before requesting private access, run the [local queue handoff](HANDOFF_UAT.md) and
+save a private copy of the [two decisions](HANDOFF_ACCEPTANCE.md). Ask both participants
+why the same inputs can be held and why a matching receipt can identify a different raw
+release. Repeat with the approved environment and identity controls at gate 5. Local
+acceptance cannot substitute for that exercise.
+
 ## Authority and ground truth
 
 Use the [source decision procedure](SOURCE_READINESS.md) for gate 3. Local analysis,

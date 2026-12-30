@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "CutoffLineage": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoff": {
+          "format": "date",
+          "title": "Cutoff",
+          "type": "string"
+        },
+        "partition": {
+          "enum": [
+            "train",
+            "validation",
+            "test"
+          ],
+          "title": "Partition",
+          "type": "string"
+        },
+        "eligible": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Eligible",
+          "type": "integer"
+        },
+        "excluded": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Excluded",
+          "type": "integer"
+        },
+        "last_label_available_at": {
+          "format": "date",
+          "title": "Last Label Available At",
+          "type": "string"
+        },
+        "deadline": {
+          "format": "date",
+          "title": "Deadline",
+          "type": "string"
+        },
+        "slack_days": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Slack Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cutoff",
+        "partition",
+        "eligible",
+        "excluded",
+        "last_label_available_at",
+        "deadline",
+        "slack_days"
+      ],
+      "title": "CutoffLineage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "release-lineage-v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "model_version": {
+      "pattern": "^synthetic-(?:logreg|lightgbm|hgb)-[a-f0-9]{64}$",
+      "title": "Model Version",
+      "type": "string"
+    },
+    "publication_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Publication Sha256",
+      "type": "string"
+    },
+    "event_release_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,39}-[a-f0-9]{64}$",
+      "title": "Event Release Id",
+      "type": "string"
+    },
+    "feature_release_id": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Feature Release Id",
+      "type": "string"
+    },
+    "dataset_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Dataset Sha256",
+      "type": "string"
+    },
+    "evaluation_freeze": {
+      "format": "date",
+      "title": "Evaluation Freeze",
+      "type": "string"
+    },
+    "transport": {
+      "enum": [
+        "full",
+        "activity_only",
+        "not_checked"
+      ],
+      "title": "Transport",
+      "type": "string"
+    },
+    "receipt_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Receipt Sha256"
+    },
+    "source_revisions": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Source Revisions",
+      "type": "integer"
+    },
+    "source_customers": {
+      "maximum": 11100000,
+      "minimum": 1,
+      "title": "Source Customers",
+      "type": "integer"
+    },
+    "feature_rows": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Feature Rows",
+      "type": "integer"
+    },
+    "excluded_rows": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Excluded Rows",
+      "type": "integer"
+    },
+    "scored_rows": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Scored Rows",
+      "type": "integer"
+    },
+    "cutoffs": {
+      "items": {
+        "$ref": "#/$defs/CutoffLineage"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Cutoffs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "model_version",
+    "publication_sha256",
+    "event_release_id",
+    "feature_release_id",
+    "dataset_sha256",
+    "evaluation_freeze",
+    "transport",
+    "receipt_sha256",
+    "source_revisions",
+    "source_customers",
+    "feature_rows",
+    "excluded_rows",
+    "scored_rows",
+    "cutoffs"
+  ],
+  "title": "ReleaseLineage",
+  "type": "object"
+}

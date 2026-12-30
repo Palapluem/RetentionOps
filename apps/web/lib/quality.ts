@@ -8,7 +8,7 @@ type Finding = Review["findings"][number];
 const ordered = Object.keys(policy.rules) as Finding[];
 const feeds = Object.keys(feedNames);
 
-function day(value: string) {
+export function day(value: string) {
   return (
     typeof value === "string" &&
     /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) &&

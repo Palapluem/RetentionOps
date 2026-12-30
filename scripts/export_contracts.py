@@ -8,6 +8,8 @@ from retentionops.data import Snapshot
 from retentionops.drift import InputInspection, policy
 from retentionops.events import Event
 from retentionops.freshness import FeedStatus, FreshnessReport
+from retentionops.lineage import ReleaseLineage
+from retentionops.lineage_check import LocalLineageCheck
 from retentionops.quality import HIGH_FEE, HIGH_PAYMENTS, POLICY, RULES, RecordedReview
 
 # TypeScript expresses shape, not runtime bounds or formats. Anything else must be
@@ -85,6 +87,8 @@ def main():
         ("feed_status.schema.json", FeedStatus.model_json_schema()),
         ("source_freshness.schema.json", FreshnessReport.model_json_schema()),
         ("recorded_quality.schema.json", RecordedReview.model_json_schema()),
+        ("release_lineage.schema.json", ReleaseLineage.model_json_schema()),
+        ("local_lineage_check.schema.json", LocalLineageCheck.model_json_schema()),
     ):
         (contracts / name).write_text(json.dumps(schema, indent=2) + "\n")
     target = contracts.parent / "apps/web/lib/schema.d.ts"

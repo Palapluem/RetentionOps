@@ -94,6 +94,13 @@ Prediction key: `(model_version, customer_id, as_of_date)`. One active release s
 older predictions remain available locally for audit. Reconcile published rows to test rows.
 Generated source/model/SQLite files and the original Execution Kit are ignored by Git.
 
+The [published queue projection](../contracts/release_lineage.schema.json) is an aggregate
+view, not a new input or a record of file availability. It joins neither subscriber IDs
+nor labels to the observation log. Use the [operator check](../contracts/local_lineage_check.schema.json)
+for the separate question of whether the original files still reproduce the persisted
+features. A receipt digest identifies the canonical proof, not the raw bytes of the event
+file. See [population, deadline and pin rules](EVENT_CONTRACT.md#published-queue-lineage).
+
 ## Event-derived implementation
 
 `retentionops generate-events`, `retentionops ingest-events`, and `retentionops run-events`

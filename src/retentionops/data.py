@@ -35,10 +35,14 @@ def _check_label_horizon(cutoff: date, available: date) -> None:
         raise ValueError("Invalid label horizon")
 
 
+def label_deadline(cutoff: date, freeze: date) -> date:
+    # Pooling the training months must never extend the first month's deadline.
+    return min(_NEXT_CUTOFF.get(cutoff, freeze), freeze)
+
+
 def check_label_deadline(cutoff: date, available: date, freeze: date) -> None:
     _check_label_horizon(cutoff, available)
-    # Pooling the training months must never extend the first month's deadline.
-    deadline = min(_NEXT_CUTOFF.get(cutoff, freeze), freeze)
+    deadline = label_deadline(cutoff, freeze)
     if available > deadline:
         raise LabelEmbargoError(
             f"Temporal embargo failed for {cutoff}: labels required by {deadline}"
@@ -213,15 +217,7 @@ def _publish_snapshots(staged: Path, raw: Path, as_of: date) -> tuple[list[Snaps
     source = staged / "snapshots.csv"
     records = read_snapshots(source, as_of)
     checksum = sha256_file(source)
-    manifest = {
-        "source_release_id": f"synthetic-{checksum}",
-        "dataset_sha256": checksum,
-        "schema_version": "synthetic-snapshot-v1",
-        "source_type": "SYNTHETIC",
-        "rights": "Project-generated synthetic snapshots; no external customer dataset",
-        "rows": len(records),
-        "cutoffs": sorted({str(r.as_of_date) for r in records}),
-    }
+    manifest = snapshot_manifest(records, checksum)
     release = raw / manifest["source_release_id"]
     if release.exists():
         if sha256_file(release / "snapshots.csv") != checksum or not manifest_matches(
@@ -232,3 +228,15 @@ def _publish_snapshots(staged: Path, raw: Path, as_of: date) -> tuple[list[Snaps
         (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         staged.rename(release)
     return records, manifest
+
+
+def snapshot_manifest(records: list[Snapshot], checksum: str) -> dict:
+    return {
+        "source_release_id": f"synthetic-{checksum}",
+        "dataset_sha256": checksum,
+        "schema_version": "synthetic-snapshot-v1",
+        "source_type": "SYNTHETIC",
+        "rights": "Project-generated synthetic snapshots; no external customer dataset",
+        "rows": len(records),
+        "cutoffs": sorted({str(r.as_of_date) for r in records}),
+    }

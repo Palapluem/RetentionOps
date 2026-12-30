@@ -209,15 +209,23 @@ def create_app(root: Path | None = None) -> FastAPI:
         responses={
             503: BUSY_RESPONSE,
             422: FILTER_ERRORS[422],
-            409: {"model": ErrorDetail, "description": "Quality observation changed"},
+            409: {
+                "model": ErrorDetail,
+                "description": "Active release or latest observation changed",
+            },
         },
     )
     def system_status(
         request: Request,
         quality_run: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
+        model_version: Annotated[str | None, Query(pattern=MODEL_PATTERN)] = None,
     ):
-        check_filters(request, {"quality_run"})
+        check_filters(request, {"quality_run", "model_version"})
         status = inspect_local()
+        if model_version is not None and (
+            status.active_release is None or status.active_release.model_version != model_version
+        ):
+            raise HTTPException(409, "Active release changed or is unavailable. Open System again.")
         reviews = status.quality_reviews
         if quality_run is not None and (not reviews or reviews[0].run_id != quality_run):
             raise HTTPException(

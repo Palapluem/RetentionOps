@@ -13,6 +13,7 @@
 | Artifact/lineage | Model/data/code/config/dependency identity; checksum corruption rejected; serialized model scores reconcile |
 | Publication | Row counts, exact score/feature replay idempotence by model/customer/cutoff, conflicting immutable scores/features rejected, independent versions, failed transaction leaves last good release |
 | API | Typed OpenAPI, score readiness 503 before publication/corrupt storage, independent read-only System state, selected histogram and historical family consistency, bounds, stable risk sort/pagination, no mixed active version |
+| Queue handoff | [ROP-041](evidence/ROP-041_2026-12-30.md): distinct customers across months, actual label clocks, proof scope, immutable files, stale model and observation, exact restore. [Human UAT](HANDOFF_UAT.md) remains separate. |
 | Review queue | Recompute all 20 points from independently sorted stored rows, test ties at the boundary and odd cohort sizes, filter within the prefix and reject wrong versions before returning scores |
 | User interface | Browser observes API-backed rows; URL reload/history/races; desktop/mobile; error/retry and empty states; accessibility scan |
 | Activity receipt | Independent pre-transfer export, missing date, equal-count substitution, regrouping, revision boundaries and damaged Parquet. No fitting on mismatch. |
@@ -220,6 +221,24 @@ independent of the System schema. The container job checks the first queue page 
 proxy before a switch, a 409 after the switch and equality after a verified restore. For a
 manual run use the [release-switch procedure](OPERATIONS.md#inspect-a-review-link-after-a-release-change).
 See [ROP-020 evidence](evidence/ROP-020_2026-12-25.md).
+
+## Trace and restore a handoff
+
+```bash
+python -m pytest -q tests/test_lineage.py tests/test_lineage_check.py tests/test_quality_center.py
+python scripts/rehearse_handoff.py
+python scripts/export_contracts.py
+git diff --exit-code -- contracts apps/web/lib/schema.d.ts apps/web/lib/*-policy.json
+# With the production web build and project environment active:
+npm --prefix apps/web run test:e2e -- lineage.spec.ts quality-center.spec.ts
+```
+
+The disposable rehearsal compares source-derived expectations, the pinned API and SQLite
+order independently. It fails if the latest observation can be substituted, if a partial
+proof can replace the original, or if the restored scores, explanations or ordered group
+change. The browser suite also exercises bad responses, focus, narrow screens and axe.
+CI checks the API-only installation, container proof scope and both pins through the proxy.
+See the [separate acceptance template](HANDOFF_ACCEPTANCE.md); do not fill it from CI.
 
 ## Optional native model drill
 

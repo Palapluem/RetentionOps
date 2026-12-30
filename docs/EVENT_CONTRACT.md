@@ -380,6 +380,50 @@ percentage points. Snapshot and pre-evidence releases return null. The activity 
 bound to the model via the source manifest, so checking a receipt changes the identity even
 when all feature rows and predictions match.
 
+## Published queue lineage
+
+`GET /api/v1/system-status` returns `release_lineage` from the verified publication
+transaction, not the newest intake, successful job or delivery observation. The
+[release-lineage-v1 schema](../contracts/release_lineage.schema.json) binds the model and
+publication digest to the exact event release, feature release, snapshot dataset digest,
+evaluation freeze and proof scope. It contains counts and dates, no raw rows, individual
+outcomes, subscriber keys or local paths. Empty, unavailable, snapshot and older releases
+without revision evidence or a publication digest have no projection (`null`). A broken
+required publication invariant fails verification, not a downgrade to legacy evidence.
+
+- `source_revisions` counts physical revisions. `source_customers` counts distinct people
+  in the export, including those with no eligible month. Neither is a count of scored rows.
+  Per cutoff, `eligible + excluded = source_customers`. The union of feature customers
+  across all cutoffs cannot exceed this population. The four eligible counts sum to
+  `feature_rows`, the exclusions to `excluded_rows`. Only September supplies `scored_rows`.
+- `last_label_available_at` is the maximum actual availability in that cohort, including
+  qualifying corrections. The inclusive `deadline` is the earlier of the next cutoff and
+  freeze, or freeze alone for the final cutoff. `slack_days` is deadline minus that latest
+  date, in days. Zero is valid. Each individual label still has to meet the monthly rule.
+- `transport` is `full` for a matched five-feed receipt, `activity_only` for matched
+  activity alone or `not_checked` for no proof. `receipt_sha256` identifies the full
+  receipt in the first case, the exact activity receipt in the second and is null in the
+  third. Never substitute the embedded activity proof for the full receipt.
+
+Optional `model_version` and `quality_run` on System check the active release and the
+latest verified observation respectively. Both may be present, each once. A malformed,
+repeated or unknown query field returns 422 (unsupported keys at the proxy: 400). A
+well-formed pin with no matching current evidence returns 409. The web-only `depth`
+selects a ranked prefix, not an API filter. Reading two independently pinned records does
+not guarantee they describe the same input, or that either will remain current.
+
+System compares the selected observation with the publication only if the batch, checks
+and trace exist. An exact match requires the same event release, freeze and verified full
+receipt, with consistent export watermark and revision counts. A different byte sequence
+can preserve the normalized receipt. Rejected, partial, unchecked or absent evidence
+cannot establish a match. A hold may still match exactly: the independent coverage
+control does not enter the proof, model identity or publication decision.
+
+[Local-lineage-check-v1](../contracts/local_lineage_check.schema.json) wraps the same
+projection with `artifacts: "matched"` only after an explicit [file check](OPERATIONS.md#verify-local-publication-files).
+The serving database can verify persisted facts and necessary bounds, not reconstruct
+all possible source histories. A failed file check is not a write to that database.
+
 ## Analyst-serving contract
 
 Default risk view is the active model's scored historical test cohort. Support bounded

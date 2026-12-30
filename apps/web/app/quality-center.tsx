@@ -4,6 +4,7 @@ import { number, type SystemData, shortDate } from "../lib/data";
 import type { Review } from "../lib/quality";
 import policy from "../lib/quality-policy.json";
 import { feedNames } from "../lib/source-delivery";
+import { Handoff, ObservationComparison } from "./queue-lineage";
 import { focusLinkedSection, ScrollArea } from "./scroll-area";
 
 const actions = {
@@ -130,7 +131,7 @@ function Checks({ review }: { review: Review }) {
   );
 }
 
-function Observation({ review }: { review: Review }) {
+function Observation({ review, data }: { review: Review; data: SystemData }) {
   const fresh = review.freshness;
   const batch = fresh.delivery;
   return (
@@ -141,6 +142,7 @@ function Observation({ review }: { review: Review }) {
         </h3>
         <p>{guidance[review.action]}</p>
       </div>
+      <ObservationComparison data={data} review={review} />
       <dl className="schedule-facts">
         <div>
           <dt>Expected through</dt>
@@ -203,6 +205,7 @@ function Observation({ review }: { review: Review }) {
           </p>
         )}
       </details>
+      <Handoff data={data} review={review} />
     </>
   );
 }
@@ -247,7 +250,7 @@ export function QualityCenter({ data }: { data: SystemData }) {
           batch.
         </p>
       ) : rows.length ? (
-        <Observation key={rows[index].run_id} review={rows[index]} />
+        <Observation key={rows[index].run_id} data={data} review={rows[index]} />
       ) : (
         <p>
           No delivery observation recorded. Run <code>retentionops record-quality</code> to record a
@@ -269,6 +272,11 @@ export function QualityCenter({ data }: { data: SystemData }) {
           <>
             {" "}
             ·{" "}
+            {data.release_lineage && (
+              <>
+                <a href="#queue-lineage">Trace this queue</a> ·{" "}
+              </>
+            )}
             <Link href={`/status?model_version=${active.model_version}`}>
               Published model evidence
             </Link>
