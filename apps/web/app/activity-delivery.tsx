@@ -195,7 +195,7 @@ export function ReplayDifferences({ runs }: { runs: Run[] }) {
 
 type Release = { status: WorkspaceData["status"]; cohorts: Cohort[] };
 
-function activityState({ status, cohorts }: Release) {
+export function activityState({ status, cohorts }: Release) {
   const a = status.event_release_id ? status.activity : null;
   const rows = a?.cutoffs;
   const matched = a?.delivery === "matched" && digest(a.receipt_sha256);

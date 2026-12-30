@@ -15,12 +15,14 @@ import {
   shortDate,
   timestamp,
 } from "../lib/data";
+import { modelPin, validReviewCurve } from "../lib/lineage";
 import { verifiedReviews } from "../lib/quality";
 import { digest } from "../lib/source-delivery";
 import { DriftNotice } from "./input-drift";
 import { RevisionNotice } from "./input-revisions";
 import { InsightPanel } from "./insight-panel";
 import { QualityCenter, QualityNotice } from "./quality-center";
+import { QueueLineage, verifiedTrace } from "./queue-lineage";
 import { ReviewCurve } from "./review-curve";
 import { Frame, RunHistoryTable, UnfinishedNotice } from "./workspace";
 
@@ -28,7 +30,7 @@ type LoadState =
   | { kind: "loading" }
   | { kind: "conflict" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; data: SystemData; signal: AbortSignal };
+  | { kind: "ready"; data: Awaited<ReturnType<typeof readSystem>>; signal: AbortSignal };
 
 const artifactLabels: Record<SystemData["model_artifact_state"], string> = {
   not_published: "Awaiting publication",
@@ -300,33 +302,55 @@ export default function SystemView() {
 
 function SystemRoute() {
   const [revision, setRevision] = useState(0);
-  const pins = useSearchParams().getAll("quality_run");
+  const query = useSearchParams();
+  const pins = query.getAll("quality_run");
   const pin = pins.length > 1 ? "" : pins[0];
+  const models = query.getAll("model_version");
+  const depths = query.getAll("depth");
+  const badDepth =
+    depths.length > 1 || (depths.length === 1 && !/^(?:[1-9]?5|[1-9]0|100)$/.test(depths[0]));
+  const model = models.length && (badDepth || models.length !== 1) ? "" : models[0];
   return (
     <SystemContent
-      key={JSON.stringify([revision, pin])}
+      key={JSON.stringify([revision, pin, model])}
       pin={pin}
+      model={model}
       refresh={() => setRevision((value) => value + 1)}
     />
   );
 }
 
-async function readSystem(pin: string | undefined, signal: AbortSignal) {
-  if (pin !== undefined && !digest(pin)) throw new ReviewConflict();
+async function readSystem(pin: string | undefined, model: string | undefined, signal: AbortSignal) {
+  if ((pin !== undefined && !digest(pin)) || (model !== undefined && !modelPin(model)))
+    throw new ReviewConflict();
+  const query = new URLSearchParams();
+  if (model) query.set("model_version", model);
+  if (pin) query.set("quality_run", pin);
   const data = await readData<SystemData>(
-    pin ? `system-status?quality_run=${pin}` : "system-status",
+    query.size ? `system-status?${query}` : "system-status",
     signal,
   );
   const reviews = await verifiedReviews(data.quality_reviews);
-  if (pin && pin !== reviews?.[0]?.run_id) throw new ReviewConflict();
-  return { ...data, quality_reviews: reviews };
+  const curveValid = validReviewCurve(data);
+  const trace = curveValid ? verifiedTrace(data) : null;
+  if (
+    (pin && pin !== reviews?.[0]?.run_id) ||
+    (model &&
+      (data.publication_state !== "ready" ||
+        data.active_release?.model_version !== model ||
+        !curveValid ||
+        ((data.active_release.input_revisions != null || data.release_lineage != null) && !trace)))
+  )
+    throw new ReviewConflict();
+  return { ...data, curveValid, release_lineage: trace, quality_reviews: reviews };
 }
 
-function SystemContent({ refresh, pin }: { refresh: () => void; pin: string | undefined }) {
+type SystemProps = { refresh: () => void; pin: string | undefined; model: string | undefined };
+function SystemContent({ refresh, pin, model }: SystemProps) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   useEffect(() => {
     const controller = new AbortController();
-    readSystem(pin, controller.signal)
+    readSystem(pin, model, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted)
           setState({ kind: "ready", data, signal: controller.signal });
@@ -342,19 +366,34 @@ function SystemContent({ refresh, pin }: { refresh: () => void; pin: string | un
           });
       });
     return () => controller.abort();
-  }, [pin]);
+  }, [pin, model]);
   if (state.kind === "conflict")
     return (
       <Frame view="system" refresh={refresh}>
         <section className="panel error-state" role="alert">
-          <h2>Check the delivery observation</h2>
-          <p>
-            This link no longer identifies the last verified check. Open the latest observations
-            before deciding.
-          </p>
-          <a className="text-link" href="/#quality-center">
-            Open Data Quality Center
-          </a>
+          {model !== undefined ? (
+            <>
+              <h2>Check the queue handoff</h2>
+              <p>
+                The release, observation or review size cannot be confirmed. Check the current
+                evidence before sharing another queue.
+              </p>
+              <a className="text-link" href="/#queue-lineage">
+                Open current System
+              </a>
+            </>
+          ) : (
+            <>
+              <h2>Check the delivery observation</h2>
+              <p>
+                This link no longer identifies the last verified check. Open the latest observations
+                before deciding.
+              </p>
+              <a className="text-link" href="/#quality-center">
+                Open Data Quality Center
+              </a>
+            </>
+          )}
         </section>
       </Frame>
     );
@@ -471,12 +510,20 @@ function SystemContent({ refresh, pin }: { refresh: () => void; pin: string | un
       <QualityNotice data={data} />
       <DriftNotice data={data} />
       <RevisionNotice data={data} />
-      {quality && <ReviewCurve quality={quality} />}
+      {quality &&
+        (data.curveValid ? (
+          <ReviewCurve quality={quality} />
+        ) : (
+          <p className="notice" role="alert">
+            Review counts could not be verified. Refresh before opening the ranked queue.
+          </p>
+        ))}
       <div className={quality ? "analysis-row" : "panel"}>
         {quality && <CohortEvidence quality={quality} />}
         <InsightPanel quality={quality} signal={signal} refresh={refresh} />
       </div>
       <Quality quality={quality} empty={empty} />
+      {quality && <QueueLineage data={data} />}
       <QualityCenter data={data} />
       <ReleaseEvidence data={data} />
       <section className="panel" id="pipeline-attempts" tabIndex={-1}>

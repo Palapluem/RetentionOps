@@ -78,6 +78,92 @@ function held(): Review {
   });
 }
 
+test("compare the selected observation with the active queue without promoting it", async ({
+  page,
+  request,
+}) => {
+  const data: SystemData = await (await request.get(endpoint)).json();
+  const trace = data.release_lineage;
+  const active = data.active_release;
+  const full = held();
+  const check = full.checks;
+  const batch = full.freshness.delivery;
+  if (!trace || !active?.activity || !check || !batch) throw new Error("Missing fixture");
+  trace.event_release_id = active.event_release_id = release;
+  // Preserve the serving totals and the independent hold despite an identical transport proof.
+  batch.feeds[1].revisions = trace.source_revisions - 600 - 397 - 435;
+  const prior = structuredClone(full);
+  if (!prior.freshness.delivery || !prior.checks) throw new Error("Missing prior");
+  prior.quarantine_ref = prior.freshness.delivery.source_release_id = `example-${"3".repeat(64)}`;
+  const earlierFreeze = structuredClone(full);
+  if (!earlierFreeze.checks) throw new Error("Missing freeze");
+  earlierFreeze.checks.freeze = "2026-11-01";
+  earlierFreeze.checks.receipt_sha256 = "c".repeat(64);
+  data.quality_reviews = [seal(full), seal(prior), seal(earlierFreeze), absence()];
+  const calls: string[] = [];
+  await page.route(`**${endpoint}*`, (route) => {
+    calls.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: data });
+  });
+  await page.goto("/?depth=20");
+  const panel = page.locator("#quality-center");
+  await expect(panel).toContainText("No publication receipt");
+  trace.transport = "activity_only";
+  trace.receipt_sha256 = active.activity.receipt_sha256 = "a".repeat(64);
+  active.activity.delivery = "matched";
+  await page.reload();
+  await expect(panel).toContainText("Activity only at publication");
+  trace.transport = "full";
+  trace.receipt_sha256 = check.receipt_sha256;
+  active.activity.cutoffs = trace.cutoffs.map((r) => ({
+    cutoff: r.cutoff,
+    eligible: r.eligible,
+    active_days: 6900,
+  }));
+  active.source_delivery = {
+    schema_version: "source-delivery-v1",
+    delivery: "matched",
+    receipt_sha256: check.receipt_sha256 ?? "",
+    activity_receipt_sha256: active.activity.receipt_sha256,
+    feeds: batch.feeds.map((f) => ({
+      feed: f.feed,
+      logical_events: f.revisions,
+      revisions: f.revisions,
+    })),
+  };
+  await page.reload();
+  await expect(panel).toContainText("Same inputs as the published queue");
+  await expect(panel).toContainText("Hold for the feed owner");
+  await expect(panel).toContainText("did not authorize publication");
+  const link = panel.getByRole("link", { name: "Pin queue and observation" });
+  const query = `?model_version=${trace.model_version}&quality_run=${full.run_id}`;
+  await expect(link).toHaveAttribute("href", `/${query}&depth=20#quality-center`);
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  const selector = panel.getByRole("combobox");
+  await selector.selectOption("1");
+  await expect(panel).toContainText("Different event release · Same freeze · Same full receipt");
+  await expect(panel).not.toContainText("Same inputs as");
+  await expect(link).toHaveCount(0);
+  await selector.selectOption("2");
+  await expect(panel).toContainText(
+    "Same event release · Different freeze · Different full receipt",
+  );
+  await selector.selectOption("3");
+  await expect(panel).toContainText("No received release");
+  expect(calls).toEqual(["", "", "", query]);
+  data.quality_reviews = [prior];
+  await page.reload();
+  await expect(page.locator('section[role="alert"]')).toContainText("Check the queue handoff");
+  await expect(panel).toHaveCount(0);
+  batch.feeds[1].revisions++;
+  data.quality_reviews = [seal(full)];
+  await page.goto("/");
+  await expect(panel).toContainText("Conflicting delivery totals");
+  await expect(panel).not.toContainText("Same inputs as");
+});
+
 function absence() {
   const { freshness, policy_version } = held();
   return seal({
