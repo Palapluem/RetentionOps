@@ -40,6 +40,8 @@ jobs:
       - run: bash scripts/local_smoke.sh
       - name: Rehearse a pinned operator-to-analyst handoff and recover the exact queue
         run: python scripts/rehearse_handoff.py
+      - name: Reconcile incremental batches with a full replay and restore the exact queue
+        run: python scripts/rehearse_increments.py
       - name: Verify concurrent workspace pages over loopback
         run: python scripts/measure_concurrency.py --customers 650 --readers 4 --rounds 2
       - name: Verify generated wire contracts
