@@ -26,6 +26,13 @@ The fixed test evaluation and published scores do not change when you move the s
 [Desktop review](docs/evidence/rop-020-review.png) · [Mobile review](docs/evidence/rop-020-mobile.png) ·
 [Ranked queue](docs/evidence/rop-020-queue.png) · [Verification and limits](docs/evidence/ROP-020_2026-12-25.md)
 
+**Which export produced this queue?** In System, open [Published queue](docs/evidence/rop-041-trace.png)
+to see who qualified each month and when the last label was available. In Data Quality Center,
+**Pin queue and observation** checks the active model and latest delivery observation when
+someone opens the link. [The inputs can match while the batch is on hold](docs/evidence/rop-041-held.png).
+Try the [two-person exercise](docs/HANDOFF_UAT.md) or run `python scripts/rehearse_handoff.py`
+in the [manual environment](#run-manually) for a disposable automated rehearsal.
+
 System also reports publication checks, model-artifact integrity, source and label provenance,
 and actual pipeline attempts. Select the release link or expand **Source & artifact evidence**
 to inspect the identifiers and checksums. A [missing finish](docs/OPERATIONS.md#investigate-an-unfinished-attempt)
@@ -120,6 +127,11 @@ Use the full IDs and pass the same `--root` to both commands if you run outside 
 The CLI rechecks the target and current version before switching. It does not train or load a
 model. See the [recovery runbook and demo](docs/OPERATIONS.md#local-rollback--replay) and
 [observed results](docs/evidence/ROP-018_2026-12-25.md).
+
+To compare published event evidence with the original JSONL, CSV, Parquet and model files,
+use [the read-only file check](docs/OPERATIONS.md#verify-local-publication-files). It needs
+the active model version and exactly the original receipt scope. It never fits or loads a
+model. System can show verified scores even when a local file is missing.
 
 ## Optional local AI insight (no API key)
 

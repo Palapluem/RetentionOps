@@ -17,6 +17,14 @@ A missing renewal in such a batch does not establish churn.
 
 **Label availability**: When the evidence required for a particular outcome version was available, including the **grace end**, confirmation of coverage and relevant corrections.
 
+**Label deadline**: The last day on which an outcome may become available for a particular cohort to be used. A label first available on that day is on time.
+
+### Queue review
+
+**Published queue**: The highest-ranked part of the currently published scored population at a chosen review capacity. Filtering narrows this group without admitting lower-ranked people.
+
+**Queue handoff**: A reference to a **published queue** and, optionally, the latest **delivery observation**. It identifies the evidence to review, not permission to act on it.
+
 ### Delivery monitoring
 
 **Coverage target**: The last calendar day a scheduled delivery must cover, set independently of what arrives.

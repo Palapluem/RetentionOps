@@ -82,6 +82,43 @@ The curve requires a ranked scan of the scored test cohort in the same read snap
 publication verification. The UI receives 20 counts, not an unbounded score list. See the
 [local timings and limits](evidence/ROP-020_2026-12-25.md).
 
+### Verify local publication files
+
+Start with **Published queue → Feature release and local file check** in System. Use the
+pipeline environment, the API's actual data root as `ROOT`, and the active version as
+`MODEL`. `RETENTIONOPS_ROOT` configures the API; the CLI defaults to the current directory.
+Use only project-generated synthetic material. Choose **one** command, matching the
+proof used at publication. `RECEIPT` must point to the original pre-transfer proof.
+
+```bash
+# Full producer receipt
+retentionops check-lineage --root "$ROOT" --model-version "$MODEL" --source-receipt "$RECEIPT"
+# Activity receipt only (original v1 or v2)
+retentionops check-lineage --root "$ROOT" --model-version "$MODEL" --activity-receipt "$RECEIPT"
+# No producer receipt at publication
+retentionops check-lineage --root "$ROOT" --model-version "$MODEL"
+```
+
+Use regular, single-link files and the original managed directories. Do not redirect the
+report into the managed tree. The command takes no freeze override. It checks the active
+publication, proof, raw event identity and contents, replayed CSV, feature manifest, both
+Parquet hashes, schemas and row order, model manifest and checksum, then rechecks the
+active publication, persisted features and file stability. It retains the recorded build
+fingerprints and Polars version. It does not load the model, refit, rescore or change
+attempts, observations or the active version. Interleaved histories may need a private,
+automatically removed [temporary file](#larger-synthetic-sources) outside the workspace.
+
+| Exit | Meaning | Operator action |
+|---|---|---|
+| 0 | `artifacts: matched` | Compare `lineage` with the pinned System response. This is evidence about local materialization, not sender authentication, admission or a guarantee of future reads. |
+| 1 | Cannot verify a named boundary or no supported publication | Recheck the pin, root and original proof. Stop concurrent writers. Preserve damaged evidence. Use a trusted backup or a fresh isolated rebuild, never a new receipt from the damaged transfer. |
+| 2 | Invalid usage | Use the complete option names once and only the published proof scope. |
+
+A missing local file does not itself withdraw verified scores. A corrupt score publication
+must fail readiness and score reads. A stale handoff is not an instruction to roll back.
+Reopen System, compare both references, and share a new URL only after review. A delivery
+hold still needs its own follow-up. [Rehearse these boundaries](HANDOFF_UAT.md).
+
 ### Ingest and replay an event source
 
 The local intake is synthetic-only. Generate a sample source or provide a file already

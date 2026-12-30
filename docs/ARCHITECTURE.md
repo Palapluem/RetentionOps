@@ -122,6 +122,19 @@ reject before changing the active release. Model status exposes the selected fam
 candidate, configuration and validation AP for Logistic Regression, histogram boosting and
 historical LightGBM releases. API and restore use published scores, not executable models.
 
+`lineage.py` projects four monthly rows from the same verified facts and manifest. It
+adds no tables, materialized copy or extra serving scan. System checks the model pin
+against that snapshot and the observation pin against a separate read of the quality
+ledger. These are independent checks, **not** a transaction across databases. The
+[handoff](HANDOFF_UAT.md) is valid at read time, not a lock on future writes.
+
+`lineage_check.py` runs only in the operator environment. It releases the first read
+transaction before replaying the event and file evidence, then verifies the active
+publication and ordered feature rows again in another read transaction. It rechecks
+file identity and metadata, not an atomic filesystem snapshot. The API does not import
+Polars or the replay module. Neither the new projection nor observations enter training
+or the local AI prompt. [Wire and replay contract](EVENT_CONTRACT.md#published-queue-lineage).
+
 Local constraints: the event adapter accepts only the synthetic event schema and IDs; it is
 not a real-data/KKBox source adapter. One pipeline writer per root; CSV intake materializes in
 memory; SQLite serves small demos; no cloud scheduler or service integration has been verified.

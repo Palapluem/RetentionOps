@@ -3,6 +3,10 @@
 Target: 2026-11-13, Asia/Bangkok. Current status: **not a release**. Mark a gate only with
 direct evidence; local synthetic evidence does not satisfy a cloud/real-data gate.
 
+December 30, ROP-041: [automated queue recovery](evidence/ROP-041_2026-12-30.md) covers
+local synthetic publications, proof scope and stale handoffs. The [human record](HANDOFF_ACCEPTANCE.md)
+is blank. Neither role has signed off through this exercise. No gate changes.
+
 December 29, ROP-040: the [synthetic renewal exercise](evidence/ROP-040_2026-12-29.md)
 exposes a timing conflict, not a new target. [Owner decisions](SOURCE_READINESS.md) on
 source, uses, retention, eligibility and hand-checked outcomes remain outstanding. No
